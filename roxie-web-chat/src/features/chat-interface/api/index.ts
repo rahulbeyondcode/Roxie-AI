@@ -9,3 +9,7 @@ type SendMessageAPIType = (
 export const sendMessageAPI: SendMessageAPIType = (payload) => {
   return APIClient.post("/ask", payload);
 };
+
+export const fetchGreetingAPI = (thread_id: string) => {
+  return APIClient.post<LLMResponseType>("/greet", { thread_id });
+};
