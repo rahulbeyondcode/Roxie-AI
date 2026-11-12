@@ -1,29 +1,30 @@
-roxie-brain/node_modules
-roxie-brain/dist
-roxie-brain/.env
+node_modules/
+dist/
+dist-ssr/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.pnpm-store/
+coverage/
+*.tsbuildinfo
+/roxie-android/.gradle/
+/roxie-android/.kotlin/
+/roxie-android/local.properties
+/roxie-android/**/build/
+*.jks
+*.keystore
 
-roxie-web-ui/node_modules
-roxie-web-ui/.env
+.env
+.env.*
+!.env.example
+!.env.docker.example
 
-roxie-web-chat/node_modules
-roxie-web-chat/dist
-roxie-web-chat/dist-ssr
-roxie-web-chat/.env
-roxie-web-chat/*.local
-
-roxie-embedder/__pycache__
-roxie-embedder/venv
-
-.env.docker
-
-# Logs
 *.log
-*-debug.log*
-
-# Editor / OS
-.claude
-.vscode
-.idea
+core
+.claude/
+.vscode/
+.idea/
 .DS_Store
 *.sw?
-.pnpm-store
