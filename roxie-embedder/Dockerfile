@@ -1,18 +1,19 @@
-FROM python:3.11-slim
+FROM python:3.11.14-slim
 
 WORKDIR /app
 
 # Install CPU-only PyTorch first (skip CUDA libs — saves ~2GB)
-RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir "torch==2.10.0+cpu" --index-url https://download.pytorch.org/whl/cpu
 
 # Copy and install remaining dependencies (CPU-only, no CUDA/nvidia packages)
 COPY requirements-docker.txt .
 RUN pip install --no-cache-dir -r requirements-docker.txt
 
-# Pre-download the embedding model so it's baked into the image
-RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-large-en-v1.5')"
-
 COPY . .
+
+# Prefetch the same model revision that the app uses, then run offline.
+RUN python -c "from main import load_model; load_model()"
+ENV HF_HUB_OFFLINE=1
 
 EXPOSE 5001
 
