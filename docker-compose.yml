@@ -1,14 +1,11 @@
-# Usage: docker compose --env-file .env.docker up --build
-
+# Run with: docker compose --env-file .env.docker up --build
 services:
   postgres:
-    image: pgvector/pgvector:pg16
+    image: pgvector/pgvector:pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
     environment:
       POSTGRES_DB: roxie
       POSTGRES_USER: roxie_user
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-changeme}
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.docker}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -19,23 +16,30 @@ services:
 
   roxie-embedder:
     build: ./roxie-embedder
-    ports:
-      - "5001:5001"
     healthcheck:
-      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:5001/health\")'"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5001/health', timeout=3)"]
       interval: 10s
-      timeout: 10s
+      timeout: 5s
       retries: 3
       start_period: 30s
 
   roxie-brain:
     build: ./roxie-brain
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     environment:
+      BRAIN_HOST: 0.0.0.0
+      BRAIN_OWNER_TOKEN: ${BRAIN_OWNER_TOKEN:?Set BRAIN_OWNER_TOKEN in .env.docker}
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_DATABASE: roxie
+      DB_USERNAME: roxie_user
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.docker}
+      EMBEDDER_HOST: roxie-embedder
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env.docker}
+      OPENROUTER_BASE_URL: ${OPENROUTER_BASE_URL:-https://openrouter.ai/api/v1}
+      LANGSMITH_TRACING: "false"
       TZ: Asia/Kolkata
-    env_file:
-      - .env.docker
     volumes:
       - ./roxie-brain/src:/app/src
     depends_on:
@@ -43,6 +47,12 @@ services:
         condition: service_healthy
       roxie-embedder:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
 volumes:
   pgdata:
