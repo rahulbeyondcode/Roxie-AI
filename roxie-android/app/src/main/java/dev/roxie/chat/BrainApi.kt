@@ -5,7 +5,6 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URI
-import java.net.URISyntaxException
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,24 +15,6 @@ import org.json.JSONObject
 internal const val MAX_QUERY_LENGTH = 4_000
 internal const val LOCAL_BRAIN = "http://127.0.0.1:5000"
 private const val MAX_RESPONSE_CHARS = 128 * 1024
-
-internal fun brainOrigin(address: String, allowLocalHttp: Boolean): URI {
-    val origin = try {
-        URI(address.trim())
-    } catch (_: URISyntaxException) {
-        null
-    }
-    val hint = if (allowLocalHttp) " or $LOCAL_BRAIN for USB debugging" else ""
-    require(
-        origin != null && origin.host != null && origin.rawUserInfo == null &&
-            origin.rawQuery == null && origin.rawFragment == null &&
-            origin.rawPath in listOf("", "/") && (origin.port == -1 || origin.port in 1..65_535) &&
-            (origin.scheme == "https" || (
-                allowLocalHttp && origin.scheme == "http" && origin.host == "127.0.0.1"
-            ))
-    ) { "Enter a Brain server address such as https://roxie.example$hint." }
-    return origin
-}
 
 internal interface BrainService {
     suspend fun createSession(): String
@@ -63,7 +44,7 @@ internal data class ChatReply(
 internal class BrainError(val status: Int, val code: String?, message: String) : Exception(message)
 internal class InvalidBrainResponse : IOException("Brain returned an unexpected response.")
 
-internal class BrainApi(private val origin: URI, private val token: String) : BrainService {
+internal class BrainApi(private val origin: URI, private val token: String? = null) : BrainService {
     override suspend fun createSession(): String =
         post("session", JSONObject(), expected = 201).uuid("thread_id")
 
@@ -136,7 +117,7 @@ internal class BrainApi(private val origin: URI, private val token: String) : Br
                     readTimeout = timeoutMs
                     doOutput = true
                     useCaches = false
-                    setRequestProperty("Authorization", "Bearer $token")
+                    token?.let { setRequestProperty("Authorization", "Bearer $it") }
                     setRequestProperty("Content-Type", "application/json; charset=utf-8")
                     setRequestProperty("Accept", "application/json")
                     setFixedLengthStreamingMode(bytes.size)

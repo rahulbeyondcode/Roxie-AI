@@ -18,11 +18,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,8 +49,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.fromHtml
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import java.util.Date
 
@@ -68,63 +63,8 @@ internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
                 .imePadding(),
             contentAlignment = Alignment.TopCenter,
         ) {
-            if (state.connected) {
-                Conversation(state, chat)
-            } else {
-                SignIn(state, chat::connect)
-            }
+            Conversation(state, chat)
         }
-    }
-}
-
-@Composable
-private fun SignIn(state: ChatState, connect: (String, String) -> Unit) {
-    var address by remember { mutableStateOf(if (BuildConfig.DEBUG) LOCAL_BRAIN else "") }
-    var token by remember { mutableStateOf("") }
-    val focus = LocalFocusManager.current
-    Column(
-        modifier = Modifier
-            .widthIn(max = 480.dp)
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 40.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        RoxieAvatar(72)
-        Text("Open Roxie", style = MaterialTheme.typography.headlineMedium)
-        Text("Enter your Brain server address and owner token to start a chat.")
-        OutlinedTextField(
-            value = address,
-            onValueChange = { address = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Brain server address") },
-            placeholder = { Text("https://roxie.example") },
-            singleLine = true,
-            enabled = !state.busy,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
-        )
-        OutlinedTextField(
-            value = token,
-            onValueChange = { token = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Owner token") },
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-            singleLine = true,
-            enabled = !state.busy,
-        )
-        Button(
-            enabled = !state.busy && address.isNotBlank() && token.isNotBlank(),
-            onClick = {
-                focus.clearFocus()
-                connect(address, token)
-                token = ""
-            },
-        ) {
-            Text(if (state.busy) "Connecting…" else "Start chat")
-        }
-        if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        state.error?.let { ErrorText(it) }
     }
 }
 
@@ -157,13 +97,10 @@ private fun Conversation(state: ChatState, chat: ChatViewModel) {
                 RoxieAvatar(32)
                 Text("Roxie", style = MaterialTheme.typography.titleLarge)
             }
-            Row {
-                TextButton(onClick = {
-                    pinned = true
-                    chat.newChat()
-                }, enabled = !state.busy) { Text("New chat") }
-                TextButton(onClick = chat::signOut, enabled = !state.busy) { Text("Sign out") }
-            }
+            TextButton(onClick = {
+                pinned = true
+                chat.newChat()
+            }, enabled = state.connected && !state.busy) { Text("New chat") }
         }
         HorizontalDivider()
         LazyColumn(
@@ -173,6 +110,11 @@ private fun Conversation(state: ChatState, chat: ChatViewModel) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(state.messages, key = { it.id }) { MessageBubble(it) }
+            if (state.messages.isEmpty() && !state.busy) {
+                item(key = "empty") {
+                    Text("Your messages will appear here.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
             state.pending?.let { proposal ->
                 item(key = "approval") {
                     ApprovalCard(proposal, state.busy, state.retryDecision, chat::decide)
@@ -194,8 +136,11 @@ private fun Conversation(state: ChatState, chat: ChatViewModel) {
             ErrorText(state.error, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
         if (!state.greeted && !state.busy && !state.ended) {
-            TextButton(onClick = chat::retryGreeting, modifier = Modifier.padding(start = 8.dp)) {
-                Text("Retry greeting")
+            TextButton(
+                onClick = if (state.connected) chat::retryGreeting else chat::connect,
+                modifier = Modifier.padding(start = 8.dp),
+            ) {
+                Text(if (state.connected) "Retry greeting" else "Retry connection")
             }
         }
         HorizontalDivider()
@@ -211,7 +156,7 @@ private fun Conversation(state: ChatState, chat: ChatViewModel) {
                 label = { Text("Message") },
                 modifier = Modifier.weight(1f),
                 maxLines = 4,
-                enabled = state.canCompose,
+                enabled = state.canEditDraft,
             )
             Button(
                 onClick = {

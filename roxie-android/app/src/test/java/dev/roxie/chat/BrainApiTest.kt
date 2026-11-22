@@ -2,36 +2,27 @@ package dev.roxie.chat
 
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.net.URI
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class BrainApiTest {
     @Test
-    fun `only HTTPS origins and debug loopback HTTP are accepted`() {
-        assertEquals("roxie.example", brainOrigin("https://roxie.example:8443/", false).host)
-        assertEquals(5000, brainOrigin(LOCAL_BRAIN, true).port)
-        assertThrows(IllegalArgumentException::class.java) { brainOrigin(LOCAL_BRAIN, false) }
-        listOf(
-            "http://10.0.2.2:5000",
-            "http://127.0.0.1.example:5000",
-            "https://user:pass@roxie.example",
-            "https://roxie.example/api",
-            "https://roxie.example/?q=1",
-            "https://roxie.example/#fragment",
-            "https://roxie.example:70000",
-        ).forEach {
-            assertThrows(IllegalArgumentException::class.java) { brainOrigin(it, true) }
+    fun `a local chat can start without an owner token`() = runTest {
+        withFixture(token = null) { api, requests ->
+            assertEquals(THREAD, api.createSession())
+            assertNull(requests.single().auth)
         }
     }
 
     @Test
-    fun `chat uses bearer auth and the explicit session and approval routes`() = runTest {
+    fun `chat supports bearer auth and uses the explicit session and approval routes`() = runTest {
         withFixture { api, requests ->
             val thread = api.createSession()
             assertEquals(THREAD, thread)
@@ -76,7 +67,10 @@ class BrainApiTest {
         }
     }
 
-    private suspend fun withFixture(block: suspend (BrainApi, Collection<Request>) -> Unit) {
+    private suspend fun withFixture(
+        token: String? = TOKEN,
+        block: suspend (BrainApi, Collection<Request>) -> Unit,
+    ) {
         val requests = ConcurrentLinkedQueue<Request>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { exchange ->
@@ -113,7 +107,7 @@ class BrainApiTest {
         }
         server.start()
         try {
-            block(BrainApi(brainOrigin("http://127.0.0.1:${server.address.port}", true), TOKEN), requests)
+            block(BrainApi(URI("http://127.0.0.1:${server.address.port}"), token), requests)
         } finally {
             server.stop(0)
         }

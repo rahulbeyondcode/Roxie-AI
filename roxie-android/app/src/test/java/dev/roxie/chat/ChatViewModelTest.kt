@@ -26,7 +26,6 @@ class ChatViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher())
-        chat = ChatViewModel(apiFactory = { _, _ -> brain }, allowLocalHttp = true)
     }
 
     @After
@@ -35,7 +34,7 @@ class ChatViewModelTest {
     @Test
     fun `greeting retry and failed send retain state without duplicating a request`() = runTest {
         brain.greetingError = IOException()
-        connect()
+        openPreview()
         runCurrent()
         assertTrue(state.connected)
         assertFalse(state.canCompose)
@@ -67,7 +66,7 @@ class ChatViewModelTest {
 
     @Test
     fun `approval only uses explicit controls and retries the same decision after a lost response`() = runTest {
-        connect()
+        openPreview()
         runCurrent()
         brain.answer = { ChatReply("Review this first.", accepted = true, action = proposal) }
         chat.editDraft("Store a memory")
@@ -98,7 +97,7 @@ class ChatViewModelTest {
 
     @Test
     fun `expired actions return to the unsent draft and expired chats can be replaced`() = runTest {
-        connect()
+        openPreview()
         runCurrent()
         brain.answer = { ChatReply("Review first.", accepted = false, action = proposal) }
         chat.editDraft("Unsent draft")
@@ -122,26 +121,47 @@ class ChatViewModelTest {
         assertEquals(listOf("thread-1"), brain.closed)
         assertEquals(listOf("Hello."), state.messages.map { it.text })
         assertTrue(state.canCompose)
-        chat.signOut()
-        runCurrent()
-        assertEquals(listOf("thread-1", "thread-2"), brain.closed)
-        assertEquals(ChatState(), state)
     }
 
     @Test
-    fun `an invalid owner token does not open a chat`() = runTest {
-        brain.sessionError = BrainError(401, null, "Enter a valid owner token.")
-        connect()
+    fun `an authentication error leaves the local preview available`() = runTest {
+        brain.sessionError = BrainError(401, null, "Invalid credentials.")
+        openPreview()
         runCurrent()
         assertFalse(state.connected)
         assertFalse(state.busy)
-        assertEquals("Enter a valid owner token.", state.error)
+        assertTrue(state.canEditDraft)
+        assertFalse(state.canCompose)
+        assertEquals("This Brain requires authentication. Local preview is still available.", state.error)
     }
 
-    private fun connect() = chat.connect(LOCAL_BRAIN, "synthetic_owner_token_with_over_32_chars")
+    @Test
+    fun `an offline draft survives reconnecting to local Brain`() = runTest {
+        brain.sessionError = IOException()
+        openPreview()
+        runCurrent()
+        assertFalse(state.connected)
+        assertTrue(state.canEditDraft)
+        assertFalse(state.canCompose)
+        chat.editDraft("Keep this draft")
+        chat.send()
+        runCurrent()
+        assertTrue(brain.queries.isEmpty())
+
+        brain.sessionError = null
+        chat.connect()
+        runCurrent()
+        assertTrue(state.canCompose)
+        assertEquals("Keep this draft", state.draft)
+        assertEquals(listOf("Hello."), state.messages.map { it.text })
+    }
+
+    private fun openPreview() {
+        chat = ChatViewModel(brain)
+    }
 
     private class FixtureBrain : BrainService {
-        var sessionError: BrainError? = null
+        var sessionError: Exception? = null
         var greetingError: IOException? = null
         var decisionError: Exception? = null
         var answer: suspend () -> ChatReply = { error("No reply fixture set") }

@@ -31,77 +31,48 @@ internal data class ChatState(
     val retryDecision: Decision? = null,
     val error: String? = null,
 ) {
-    val canCompose: Boolean get() = greeted && !busy && !ended && pending == null
+    val canEditDraft: Boolean get() = !busy && !ended && pending == null
+    val canCompose: Boolean get() = greeted && canEditDraft
 }
 
 internal class ChatViewModel(
-    private val apiFactory: (URI, String) -> BrainService = ::BrainApi,
-    private val allowLocalHttp: Boolean = BuildConfig.DEBUG,
+    private val api: BrainService = BrainApi(URI(LOCAL_BRAIN)),
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatState())
     val state = _state.asStateFlow()
 
-    private val ownerToken = Regex("[A-Za-z0-9_-]{32,128}")
-    private var api: BrainService? = null
     private var threadId: String? = null
 
-    fun connect(address: String, token: String) {
-        if (_state.value.busy || _state.value.connected) return
-        val origin = try {
-            brainOrigin(address, allowLocalHttp)
-        } catch (problem: IllegalArgumentException) {
-            _state.update { it.copy(error = problem.message) }
-            return
-        }
-        val credential = token.trim()
-        if (!ownerToken.matches(credential)) {
-            _state.update { it.copy(error = "Enter the owner token configured in Brain.") }
-            return
-        }
-        val service = apiFactory(origin, credential)
-        request {
-            val id = service.createSession()
-            api = service
-            threadId = id
-            _state.value = ChatState(connected = true, busy = true)
-            showGreeting(service, id)
-        }
+    init {
+        connect()
+    }
+
+    fun connect() {
+        if (_state.value.connected) return
+        request { startSession() }
     }
 
     fun retryGreeting() {
-        val service = api ?: return
         val id = threadId ?: return
         if (_state.value.greeted || _state.value.ended) return
-        request { showGreeting(service, id) }
+        request { showGreeting(id) }
     }
 
     fun newChat() {
-        val service = api ?: return
-        val previous = threadId
+        val previous = threadId ?: return
         request {
-            closeQuietly(service, previous)
+            closeQuietly(previous)
             threadId = null
-            _state.value = ChatState(connected = true, busy = true)
-            val id = service.createSession()
-            threadId = id
-            showGreeting(service, id)
+            _state.value = ChatState(busy = true)
+            startSession()
         }
     }
 
-    fun signOut() {
-        val service = api ?: return
-        if (_state.value.busy) return
-        val id = threadId
-        clearSession()
-        viewModelScope.launch { closeQuietly(service, id) }
-    }
-
     fun editDraft(text: String) {
-        if (_state.value.canCompose) _state.update { it.copy(draft = text.take(MAX_QUERY_LENGTH)) }
+        if (_state.value.canEditDraft) _state.update { it.copy(draft = text.take(MAX_QUERY_LENGTH)) }
     }
 
     fun send() {
-        val service = api ?: return
         val id = threadId ?: return
         val current = _state.value
         val query = current.draft.trim()
@@ -110,7 +81,7 @@ internal class ChatViewModel(
         request {
             _state.update { it.copy(messages = it.messages + outgoing) }
             val reply = try {
-                service.ask(id, query)
+                api.ask(id, query)
             } catch (problem: Exception) {
                 _state.update { it.copy(messages = it.messages.filterNot { message -> message.id == outgoing.id }) }
                 throw problem
@@ -127,22 +98,28 @@ internal class ChatViewModel(
     }
 
     fun decide(decision: Decision) {
-        val service = api ?: return
         val id = threadId ?: return
         val current = _state.value
         val action = current.pending ?: return
         if (current.ended || (current.retryDecision != null && current.retryDecision != decision)) return
         request {
             _state.update { it.copy(retryDecision = decision) }
-            val outcome = service.decide(id, action.id, decision)
+            val outcome = api.decide(id, action.id, decision)
             _state.update {
                 it.copy(messages = it.messages + ChatMessage(outcome), pending = null, retryDecision = null)
             }
         }
     }
 
-    private suspend fun showGreeting(service: BrainService, id: String) {
-        val greeting = service.greet(id)
+    private suspend fun startSession() {
+        val id = api.createSession()
+        threadId = id
+        _state.update { it.copy(connected = true) }
+        showGreeting(id)
+    }
+
+    private suspend fun showGreeting(id: String) {
+        val greeting = api.greet(id)
         _state.update { it.copy(greeted = true, messages = listOf(ChatMessage(greeting))) }
     }
 
@@ -155,8 +132,18 @@ internal class ChatViewModel(
             } catch (problem: CancellationException) {
                 throw problem
             } catch (problem: BrainError) {
-                if (problem.status == 401) clearSession()
-                showError(problem.message.orEmpty(), problem.code)
+                if (problem.status == 401) {
+                    threadId = null
+                    _state.update {
+                        ChatState(
+                            draft = it.draft,
+                            busy = true,
+                            error = "This Brain requires authentication. Local preview is still available.",
+                        )
+                    }
+                } else {
+                    showError(problem.message.orEmpty(), problem.code)
+                }
             } catch (_: SocketTimeoutException) {
                 showError("Brain did not respond in time.")
             } catch (_: SSLException) {
@@ -164,7 +151,7 @@ internal class ChatViewModel(
             } catch (problem: InvalidBrainResponse) {
                 showError(problem.message.orEmpty())
             } catch (_: IOException) {
-                showError("Could not reach Brain. Check the server address and connection.")
+                showError("Could not reach local Brain.")
             } finally {
                 _state.update { it.copy(busy = false) }
             }
@@ -184,20 +171,13 @@ internal class ChatViewModel(
         }
     }
 
-    private fun clearSession() {
-        api = null
-        threadId = null
-        _state.value = ChatState()
-    }
-
-    private suspend fun closeQuietly(service: BrainService, id: String?) {
-        if (id == null) return
+    private suspend fun closeQuietly(id: String) {
         try {
-            service.closeSession(id)
+            api.closeSession(id)
         } catch (_: BrainError) {
             // The server will expire abandoned sessions.
         } catch (_: IOException) {
-            // A close failure should not prevent sign-out or a new chat.
+            // A close failure should not prevent a new chat.
         }
     }
 }
