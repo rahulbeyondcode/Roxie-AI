@@ -12,8 +12,6 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-internal const val MAX_QUERY_LENGTH = 4_000
-internal const val LOCAL_BRAIN = "http://127.0.0.1:5000"
 private const val MAX_RESPONSE_CHARS = 128 * 1024
 
 internal interface BrainService {

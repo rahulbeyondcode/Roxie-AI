@@ -12,9 +12,17 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 
 class MainActivity : ComponentActivity() {
-    private val chat by viewModels<ChatViewModel>()
+    private val chat by viewModels<ChatViewModel> {
+        viewModelFactory {
+            initializer {
+                ChatViewModel(ChatStore(applicationContext.getSharedPreferences("roxie_preview", MODE_PRIVATE)))
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
