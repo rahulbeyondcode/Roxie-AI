@@ -2,35 +2,49 @@ package dev.roxie.chat
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,11 +61,20 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.fromHtml
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Date
@@ -59,76 +82,32 @@ import java.util.Date
 @Composable
 internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
     var showingChats by rememberSaveable { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
     BackHandler(enabled = showingChats) { showingChats = false }
     val newChat = {
         chat.newChat()
         showingChats = false
     }
-    Scaffold { insets ->
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(insets)
-                .consumeWindowInsets(insets)
-                .imePadding(),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            if (showingChats) {
-                ChatList(
-                    state = state,
-                    onBack = { showingChats = false },
-                    onNew = newChat,
-                    onOpen = { id ->
-                        chat.openChat(id)
-                        showingChats = false
-                    },
-                )
-            } else {
-                key(state.activeId) {
-                    Conversation(state.active, chat, { showingChats = true }, newChat)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChatList(state: ChatState, onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit) {
-    Column(Modifier.widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight()) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            itemVerticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Chats", style = MaterialTheme.typography.titleLarge)
-            Row {
-                TextButton(onClick = onBack) { Text("Back") }
-                TextButton(onClick = onNew) { Text("New chat") }
-            }
-        }
-        HorizontalDivider()
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(state.chats, key = { it.id }) { saved ->
-                val colors = MaterialTheme.colorScheme
-                Card(
-                    onClick = { onOpen(saved.id) },
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (saved.id == state.activeId) colors.primaryContainer else colors.surfaceContainer,
-                        contentColor = if (saved.id == state.activeId) colors.onPrimaryContainer else colors.onSurface,
-                    ),
-                ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(saved.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val summary = when {
-                            saved.pending != null -> "Waiting for approval"
-                            saved.draft.isNotBlank() -> "Draft: ${saved.draft}"
-                            else -> saved.messages.lastOrNull()?.text ?: "No messages yet"
-                        }
-                        Text(summary, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Box(Modifier.fillMaxSize()) {
+        RoxieBackdrop()
+        Scaffold(containerColor = Color.Transparent, contentColor = colors.onBackground) { insets ->
+            Box(
+                modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                if (showingChats) {
+                    ChatList(
+                        state = state,
+                        onBack = { showingChats = false },
+                        onNew = newChat,
+                        onOpen = { id ->
+                            chat.openChat(id)
+                            showingChats = false
+                        },
+                    )
+                } else {
+                    key(state.activeId) {
+                        Conversation(state.active, chat, { showingChats = true }, newChat)
                     }
                 }
             }
@@ -137,9 +116,106 @@ private fun ChatList(state: ChatState, onBack: () -> Unit, onNew: () -> Unit, on
 }
 
 @Composable
+private fun ChatList(state: ChatState, onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight()) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeaderAction("Back", RoxieIcons.Back, onBack)
+            HeaderAction("New chat", RoxieIcons.Add, onNew, accent = true)
+        }
+        HeaderDivider()
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item(key = "title") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 10.dp)) {
+                    Text("CHAT HISTORY", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    Text("Your conversations", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "Pick up where you left off.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+            }
+            items(state.chats, key = { it.id }) { saved ->
+                ChatListEntry(saved, selected = saved.id == state.activeId) { onOpen(saved.id) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatListEntry(chat: SavedChat, selected: Boolean, onOpen: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val pending = chat.pending != null
+    val last = chat.messages.lastOrNull()
+    val summary = remember(chat.draft, pending, last) {
+        when {
+            pending -> "Waiting for approval"
+            chat.draft.isNotBlank() -> "Draft: ${chat.draft}"
+            last == null -> "No messages yet"
+            last.fromOwner -> last.text
+            else -> AnnotatedString.fromHtml(renderChatMarkdown(last.text)).text.trim()
+        }
+    }
+    Card(
+        onClick = onOpen,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) colors.primaryContainer else colors.surfaceContainer,
+        ),
+        border = BorderStroke(1.dp, if (selected) colors.primary.copy(alpha = 0.55f) else colors.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(colors.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (pending) RoxieIcons.Approval else RoxieIcons.Chats,
+                    contentDescription = null,
+                    modifier = Modifier.size(21.dp),
+                    tint = if (pending) colors.tertiary else colors.primary,
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(chat.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (pending) colors.tertiary else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                RoxieIcons.Back,
+                contentDescription = null,
+                tint = if (selected) colors.primary else colors.onSurfaceVariant,
+                modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
+            )
+        }
+    }
+}
+
+@Composable
 private fun Conversation(state: SavedChat, chat: ChatViewModel, showChats: () -> Unit, newChat: () -> Unit) {
     val list = rememberLazyListState()
     val pending = state.pending
+    val colors = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
     var pinned by remember { mutableStateOf(true) }
     var undoFromId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(list) {
@@ -152,46 +228,48 @@ private fun Conversation(state: SavedChat, chat: ChatViewModel, showChats: () ->
         if (pinned && itemCount > 0) list.scrollToItem(itemCount - 1)
     }
 
-    Column(
-        modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().fillMaxHeight(),
-    ) {
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight()) {
         FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(end = 12.dp),
             ) {
-                RoxieAvatar(32)
-                Column {
+                RoxieAvatar(42.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("Roxie", style = MaterialTheme.typography.titleLarge)
-                    Text("Offline preview", style = MaterialTheme.typography.labelSmall)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(5.dp).background(colors.primary, CircleShape))
+                        Text("LOCAL PREVIEW", style = MaterialTheme.typography.labelSmall, color = colors.primary)
+                    }
                 }
             }
-            Row {
-                TextButton(onClick = showChats) { Text("Chats") }
-                TextButton(onClick = newChat) { Text("New chat") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HeaderAction("Chats", RoxieIcons.Chats, showChats)
+                HeaderAction("New chat", RoxieIcons.Add, newChat, accent = true)
             }
         }
-        HorizontalDivider()
+        HeaderDivider()
         LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth(),
             state = list,
-            contentPadding = PaddingValues(vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(state.messages, key = { it.id }) { message ->
-                MessageBubble(message, onUndo = { undoFromId = message.id })
-            }
             if (state.messages.isEmpty()) {
-                item(key = "empty") {
-                    Text(
-                        "Send a message to start. Try “Remember that I drink tea” to see an approval prompt.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
+                item(key = "welcome") {
+                    RoxieWelcome(draftIsEmpty = state.draft.isBlank(), onPrompt = chat::editDraft)
                 }
+            }
+            items(state.messages, key = { it.id }) { message ->
+                MessageBubble(message) { undoFromId = message.id }
             }
             pending?.let { proposal ->
                 item(key = "approval") {
@@ -202,40 +280,20 @@ private fun Conversation(state: SavedChat, chat: ChatViewModel, showChats: () ->
                 }
             }
         }
-        HorizontalDivider()
-        val focus = LocalFocusManager.current
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = state.draft,
-                onValueChange = chat::editDraft,
-                label = { Text("Message") },
-                modifier = Modifier.weight(1f),
-                maxLines = 4,
-                enabled = pending == null,
-            )
-            Button(
-                onClick = {
-                    focus.clearFocus()
-                    pinned = true
-                    chat.send()
-                },
-                enabled = pending == null && state.draft.isNotBlank(),
-            ) {
-                Text("Send")
-            }
+        MessageComposer(state.draft, pending != null, chat::editDraft) {
+            focus.clearFocus()
+            pinned = true
+            chat.send()
         }
     }
     undoFromId?.let { id ->
         AlertDialog(
             onDismissRequest = { undoFromId = null },
+            icon = { Icon(RoxieIcons.Undo, contentDescription = null, tint = colors.secondary) },
             title = { Text("Undo from here?") },
             text = { Text("This removes this message and everything after it in this chat.") },
             confirmButton = {
-                TextButton(onClick = {
+                Button(onClick = {
                     chat.undoFrom(id)
                     undoFromId = null
                 }) { Text("Undo") }
@@ -248,6 +306,93 @@ private fun Conversation(state: SavedChat, chat: ChatViewModel, showChats: () ->
 }
 
 @Composable
+private fun HeaderAction(label: String, icon: ImageVector, onClick: () -> Unit, accent: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        border = BorderStroke(1.dp, if (accent) colors.primary.copy(alpha = 0.5f) else colors.outlineVariant),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (accent) colors.primaryContainer else colors.surface.copy(alpha = 0.65f),
+            contentColor = if (accent) colors.primary else colors.onSurface,
+        ),
+        contentPadding = PaddingValues(horizontal = 10.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(label, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun HeaderDivider() {
+    val colors = MaterialTheme.colorScheme
+    Box(
+        Modifier.fillMaxWidth().padding(horizontal = 18.dp).height(1.dp).background(
+            Brush.horizontalGradient(listOf(colors.primary.copy(alpha = 0.36f), colors.outlineVariant, Color.Transparent)),
+        ),
+    )
+}
+
+@Composable
+private fun MessageComposer(draft: String, waiting: Boolean, onDraft: (String) -> Unit, onSend: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val canSend = !waiting && draft.isNotBlank()
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        shape = RoundedCornerShape(26.dp),
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, if (focused) colors.primary.copy(alpha = 0.7f) else colors.outlineVariant),
+        shadowElevation = 5.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 17.dp, end = 7.dp, top = 7.dp, bottom = 7.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = draft,
+                onValueChange = onDraft,
+                modifier = Modifier.weight(1f).semantics { contentDescription = "Message Roxie" },
+                enabled = !waiting,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                maxLines = 4,
+                cursorBrush = SolidColor(colors.primary),
+                interactionSource = interaction,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                decorationBox = { field ->
+                    Box(Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
+                        if (draft.isEmpty()) {
+                            Text(
+                                if (waiting) "Approve or decline to continue" else "Message Roxie…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (waiting) colors.tertiary else colors.onSurfaceVariant,
+                            )
+                        }
+                        field()
+                    }
+                },
+            )
+            FilledIconButton(
+                onClick = onSend,
+                enabled = canSend,
+                modifier = Modifier.size(48.dp),
+                colors = IconButtonDefaults.filledIconButtonColors(
+                    containerColor = colors.primary,
+                    contentColor = colors.onPrimary,
+                    disabledContainerColor = colors.surfaceVariant,
+                    disabledContentColor = colors.onSurfaceVariant,
+                ),
+            ) {
+                Icon(RoxieIcons.Send, contentDescription = "Send", modifier = Modifier.size(21.dp))
+            }
+        }
+    }
+}
+
+@Composable
 private fun MessageBubble(message: ChatMessage, onUndo: () -> Unit) {
     var showMenu by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
@@ -255,39 +400,57 @@ private fun MessageBubble(message: ChatMessage, onUndo: () -> Unit) {
     val time = remember(context, message.timestamp) {
         DateFormat.getTimeFormat(context).format(Date(message.timestamp))
     }
-    val body = remember(message.text, message.fromOwner) {
+    val body = remember(message.text, message.fromOwner, colors.primary) {
         if (message.fromOwner) AnnotatedString(message.text)
-        else AnnotatedString.fromHtml(renderChatMarkdown(message.text).trim())
+        else AnnotatedString.fromHtml(
+            renderChatMarkdown(message.text).trim(),
+            linkStyles = TextLinkStyles(style = SpanStyle(color = colors.primary)),
+        )
     }
-    Box(
+    val accent = if (message.fromOwner) colors.primary else colors.secondary
+    val shape = if (message.fromOwner) {
+        RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
+    } else {
+        RoundedCornerShape(topStart = 6.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 20.dp)
+    }
+    Row(
         modifier = Modifier.fillMaxWidth(),
-        contentAlignment = if (message.fromOwner) Alignment.CenterEnd else Alignment.CenterStart,
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if (message.fromOwner) Alignment.End else Alignment.Start),
+        verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.fillMaxWidth(0.9f)) {
+        if (!message.fromOwner) RoxieAvatar(29.dp)
+        Box(Modifier.fillMaxWidth(if (message.fromOwner) 0.84f else 0.88f)) {
             Surface(
-                modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(
+                modifier = Modifier.fillMaxWidth().clip(shape).combinedClickable(
                     onClick = {},
                     onLongClickLabel = "Message options",
                     onLongClick = { showMenu = true },
                 ),
-                color = if (message.fromOwner) colors.surfaceContainerHigh else colors.primaryContainer,
-                contentColor = if (message.fromOwner) colors.onSurface else colors.onPrimaryContainer,
-                shape = MaterialTheme.shapes.large,
+                color = if (message.fromOwner) colors.primaryContainer else colors.surfaceContainer,
+                contentColor = colors.onSurface,
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.26f)),
+                shape = shape,
             ) {
                 Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val speaker = if (message.fromOwner) "You" else "Roxie"
-                    Text("$speaker · $time", style = MaterialTheme.typography.labelMedium)
-                    Text(body)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(if (message.fromOwner) "YOU" else "ROXIE", style = MaterialTheme.typography.labelSmall, color = accent)
+                        Text(time, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+                    }
+                    Text(body, style = MaterialTheme.typography.bodyLarge)
                 }
             }
             DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                DropdownMenuItem(text = { Text("Undo from here") }, onClick = {
-                    showMenu = false
-                    onUndo()
-                })
+                DropdownMenuItem(
+                    text = { Text("Undo from here") },
+                    leadingIcon = { Icon(RoxieIcons.Undo, contentDescription = null, tint = colors.secondary) },
+                    onClick = {
+                        showMenu = false
+                        onUndo()
+                    },
+                )
             }
         }
     }
@@ -295,33 +458,54 @@ private fun MessageBubble(message: ChatMessage, onUndo: () -> Unit) {
 
 @Composable
 private fun ApprovalCard(action: PendingAction, decide: (Decision) -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(action.title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Approve or decline this change to continue.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            for ((field, value) in action.fields) {
-                Text(field, style = MaterialTheme.typography.labelLarge)
-                SelectionContainer { Text(value, style = MaterialTheme.typography.bodyMedium) }
+    val colors = MaterialTheme.colorScheme
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer),
+        border = BorderStroke(1.dp, colors.tertiary.copy(alpha = 0.55f)),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier.size(38.dp).background(colors.tertiary.copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(RoxieIcons.Approval, contentDescription = null, tint = colors.tertiary, modifier = Modifier.size(21.dp))
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("APPROVAL NEEDED", style = MaterialTheme.typography.labelSmall, color = colors.tertiary)
+                    Text(action.title, style = MaterialTheme.typography.titleLarge)
+                }
+            }
+            Text("Approve or decline this change to continue.", style = MaterialTheme.typography.bodyMedium)
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = RoxieNight.copy(alpha = 0.48f),
+                contentColor = colors.onTertiaryContainer,
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for ((field, value) in action.fields) {
+                        Text(field, style = MaterialTheme.typography.labelMedium, color = colors.tertiary)
+                        SelectionContainer { Text(value, style = MaterialTheme.typography.bodyMedium) }
+                    }
+                }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { decide(Decision.APPROVE) }) { Text("Approve change") }
-                TextButton(onClick = { decide(Decision.DECLINE) }) { Text("Decline") }
+                Button(
+                    onClick = { decide(Decision.APPROVE) },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.tertiary, contentColor = colors.onTertiary),
+                ) {
+                    Text("Approve change")
+                }
+                TextButton(
+                    onClick = { decide(Decision.DECLINE) },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.onTertiaryContainer),
+                ) {
+                    Text("Decline")
+                }
             }
         }
     }
-}
-
-@Composable
-private fun RoxieAvatar(size: Int) {
-    Image(
-        painter = painterResource(R.drawable.roxie_avatar),
-        contentDescription = null,
-        modifier = Modifier.size(size.dp).clip(CircleShape),
-    )
 }
