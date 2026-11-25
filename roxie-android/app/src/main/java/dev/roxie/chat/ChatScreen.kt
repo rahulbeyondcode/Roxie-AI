@@ -401,11 +401,15 @@ private fun MessageBubble(message: ChatMessage, onUndo: () -> Unit) {
         DateFormat.getTimeFormat(context).format(Date(message.timestamp))
     }
     val body = remember(message.text, message.fromOwner, colors.primary) {
-        if (message.fromOwner) AnnotatedString(message.text)
-        else AnnotatedString.fromHtml(
-            renderChatMarkdown(message.text).trim(),
-            linkStyles = TextLinkStyles(style = SpanStyle(color = colors.primary)),
-        )
+        if (message.fromOwner) {
+            AnnotatedString(message.text)
+        } else {
+            val formatted = AnnotatedString.fromHtml(
+                renderChatMarkdown(message.text),
+                linkStyles = TextLinkStyles(style = SpanStyle(color = colors.primary)),
+            )
+            formatted.subSequence(0, formatted.text.trimEnd().length)
+        }
     }
     val accent = if (message.fromOwner) colors.primary else colors.secondary
     val shape = if (message.fromOwner) {
