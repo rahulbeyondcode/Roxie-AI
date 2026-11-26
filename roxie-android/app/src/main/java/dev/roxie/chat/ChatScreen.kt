@@ -42,6 +42,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -64,7 +65,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -104,6 +104,7 @@ internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
                             chat.openChat(id)
                             showingChats = false
                         },
+                        onDelete = chat::deleteChat,
                     )
                 } else {
                     key(state.activeId) {
@@ -116,8 +117,15 @@ internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
 }
 
 @Composable
-private fun ChatList(state: ChatState, onBack: () -> Unit, onNew: () -> Unit, onOpen: (String) -> Unit) {
+private fun ChatList(
+    state: ChatState,
+    onBack: () -> Unit,
+    onNew: () -> Unit,
+    onOpen: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
+    var deleteChatId by rememberSaveable { mutableStateOf<String?>(null) }
     Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().fillMaxHeight()) {
         FlowRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp),
@@ -145,15 +153,44 @@ private fun ChatList(state: ChatState, onBack: () -> Unit, onNew: () -> Unit, on
                 }
             }
             items(state.chats, key = { it.id }) { saved ->
-                ChatListEntry(saved, selected = saved.id == state.activeId) { onOpen(saved.id) }
+                ChatListEntry(
+                    chat = saved,
+                    selected = saved.id == state.activeId,
+                    onOpen = { onOpen(saved.id) },
+                    onDelete = { deleteChatId = saved.id },
+                )
             }
         }
+    }
+    state.chats.find { it.id == deleteChatId }?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteChatId = null },
+            icon = { Icon(RoxieIcons.Delete, contentDescription = null, tint = colors.error) },
+            title = { Text("Delete chat?") },
+            text = { Text("“${target.title}” and its messages and draft will be deleted. This can’t be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDelete(target.id)
+                        deleteChatId = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError),
+                ) {
+                    Text("Delete chat")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteChatId = null }) { Text("Cancel") }
+            },
+        )
     }
 }
 
 @Composable
-private fun ChatListEntry(chat: SavedChat, selected: Boolean, onOpen: () -> Unit) {
+private fun ChatListEntry(chat: SavedChat, selected: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    var showMenu by remember { mutableStateOf(false) }
     val pending = chat.pending != null
     val last = chat.messages.lastOrNull()
     val summary = remember(chat.draft, pending, last) {
@@ -166,9 +203,12 @@ private fun ChatListEntry(chat: SavedChat, selected: Boolean, onOpen: () -> Unit
         }
     }
     Card(
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
+        modifier = Modifier.fillMaxWidth().clip(shape).combinedClickable(
+            onClick = onOpen,
+            onLongClick = { showMenu = true },
+            onLongClickLabel = "Chat options",
+        ),
+        shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = if (selected) colors.primaryContainer else colors.surfaceContainer,
         ),
@@ -200,12 +240,25 @@ private fun ChatListEntry(chat: SavedChat, selected: Boolean, onOpen: () -> Unit
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Icon(
-                RoxieIcons.Back,
-                contentDescription = null,
-                tint = if (selected) colors.primary else colors.onSurfaceVariant,
-                modifier = Modifier.size(16.dp).graphicsLayer { rotationZ = 180f },
-            )
+            Box {
+                IconButton(onClick = { showMenu = true }) {
+                    Icon(
+                        RoxieIcons.More,
+                        contentDescription = "Options for ${chat.title}",
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
+                DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Delete chat", color = colors.error) },
+                        leadingIcon = { Icon(RoxieIcons.Delete, contentDescription = null, tint = colors.error) },
+                        onClick = {
+                            showMenu = false
+                            onDelete()
+                        },
+                    )
+                }
+            }
         }
     }
 }

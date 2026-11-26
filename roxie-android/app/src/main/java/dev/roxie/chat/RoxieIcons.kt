@@ -79,6 +79,30 @@ internal object RoxieIcons {
         quadTo(20f, 19f, 15f, 19f)
         horizontalLineTo(11f)
     }
+    val More = lineIcon("More") {
+        moveTo(5f, 12f)
+        horizontalLineTo(5.4f)
+        moveTo(11.8f, 12f)
+        horizontalLineTo(12.2f)
+        moveTo(18.6f, 12f)
+        horizontalLineTo(19f)
+    }
+    val Delete = lineIcon("Delete") {
+        moveTo(3f, 6f)
+        horizontalLineTo(21f)
+        moveTo(9f, 6f)
+        verticalLineTo(3f)
+        horizontalLineTo(15f)
+        verticalLineTo(6f)
+        moveTo(6f, 6f)
+        lineTo(7f, 21f)
+        horizontalLineTo(17f)
+        lineTo(18f, 6f)
+        moveTo(10f, 10f)
+        verticalLineTo(17f)
+        moveTo(14f, 10f)
+        verticalLineTo(17f)
+    }
 }
 
 private fun lineIcon(name: String, draw: PathBuilder.() -> Unit): ImageVector =

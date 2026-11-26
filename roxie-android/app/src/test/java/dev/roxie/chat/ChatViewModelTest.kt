@@ -87,6 +87,42 @@ class ChatViewModelTest {
         assertEquals("Start again", state.active.title)
     }
 
+    @Test
+    fun `deleting a saved chat preserves the other chats and their drafts`() {
+        send("Delete this chat")
+        val inactiveId = state.activeId
+        chat.newChat()
+        send("Keep this chat")
+        chat.editDraft("Keep this draft")
+        val retained = state.active
+        chat.newChat()
+        send("Delete this active chat too")
+        val activeId = state.activeId
+
+        chat.deleteChat(inactiveId)
+        assertEquals(activeId, state.activeId)
+        assertEquals(listOf(activeId, retained.id), state.chats.map { it.id })
+
+        chat.deleteChat(activeId)
+        assertEquals(retained, state.active)
+        assertEquals(listOf(retained), state.chats)
+        assertEquals(state, openPreview().state.value)
+    }
+
+    @Test
+    fun `deleting the last chat leaves a fresh chat and discards its pending approval`() {
+        send("Remember that I drink tea")
+        val deletedId = state.activeId
+        assertNotNull(state.active.pending)
+
+        chat.deleteChat(deletedId)
+        assertNotEquals(deletedId, state.activeId)
+        assertEquals(listOf(state.active), state.chats)
+        assertTrue(state.active.messages.isEmpty())
+        assertNull(state.active.pending)
+        assertEquals(state, openPreview().state.value)
+    }
+
     private fun openPreview(): ChatViewModel = ChatViewModel(ChatStore({ savedJson }, { savedJson = it }))
 
     private fun send(text: String) {

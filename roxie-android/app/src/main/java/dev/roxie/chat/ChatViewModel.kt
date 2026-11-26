@@ -47,6 +47,19 @@ internal class ChatViewModel(private val store: ChatStore) : ViewModel() {
         }
     }
 
+    fun deleteChat(id: String) {
+        val current = _state.value
+        val remaining = current.chats.filterNot { it.id == id }
+        if (remaining.size == current.chats.size) return
+
+        val next = when {
+            remaining.isEmpty() -> ChatState()
+            id == current.activeId -> ChatState(chats = remaining)
+            else -> current.copy(chats = remaining)
+        }
+        save(next)
+    }
+
     fun editDraft(text: String) {
         val chat = _state.value.active
         if (chat.pending == null) updateChat(chat.copy(draft = text.take(MAX_QUERY_LENGTH)))
