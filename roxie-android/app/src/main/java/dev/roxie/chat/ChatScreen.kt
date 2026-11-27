@@ -79,14 +79,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Date
 
+private enum class RoxiePage { Voice, Chat, History }
+
 @Composable
 internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
-    var showingChats by rememberSaveable { mutableStateOf(false) }
+    var page by rememberSaveable { mutableStateOf(RoxiePage.Voice) }
     val colors = MaterialTheme.colorScheme
-    BackHandler(enabled = showingChats) { showingChats = false }
+    BackHandler(enabled = page != RoxiePage.Voice) {
+        page = if (page == RoxiePage.History) RoxiePage.Chat else RoxiePage.Voice
+    }
     val newChat = {
         chat.newChat()
-        showingChats = false
+        page = RoxiePage.Chat
     }
     Box(Modifier.fillMaxSize()) {
         RoxieBackdrop()
@@ -95,20 +99,26 @@ internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
                 modifier = Modifier.fillMaxSize().padding(insets).consumeWindowInsets(insets).imePadding(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                if (showingChats) {
-                    ChatList(
+                when (page) {
+                    RoxiePage.Voice -> VoiceScreen(onOpenTextChat = { page = RoxiePage.Chat })
+                    RoxiePage.History -> ChatList(
                         state = state,
-                        onBack = { showingChats = false },
+                        onBack = { page = RoxiePage.Chat },
                         onNew = newChat,
                         onOpen = { id ->
                             chat.openChat(id)
-                            showingChats = false
+                            page = RoxiePage.Chat
                         },
                         onDelete = chat::deleteChat,
                     )
-                } else {
-                    key(state.activeId) {
-                        Conversation(state.active, chat, { showingChats = true }, newChat)
+                    RoxiePage.Chat -> key(state.activeId) {
+                        Conversation(
+                            state = state.active,
+                            chat = chat,
+                            showChats = { page = RoxiePage.History },
+                            newChat = newChat,
+                            showVoice = { page = RoxiePage.Voice },
+                        )
                     }
                 }
             }
@@ -264,7 +274,13 @@ private fun ChatListEntry(chat: SavedChat, selected: Boolean, onOpen: () -> Unit
 }
 
 @Composable
-private fun Conversation(state: SavedChat, chat: ChatViewModel, showChats: () -> Unit, newChat: () -> Unit) {
+private fun Conversation(
+    state: SavedChat,
+    chat: ChatViewModel,
+    showChats: () -> Unit,
+    newChat: () -> Unit,
+    showVoice: () -> Unit,
+) {
     val list = rememberLazyListState()
     val pending = state.pending
     val colors = MaterialTheme.colorScheme
@@ -292,17 +308,11 @@ private fun Conversation(state: SavedChat, chat: ChatViewModel, showChats: () ->
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(end = 12.dp),
             ) {
-                RoxieAvatar(42.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Roxie", style = MaterialTheme.typography.titleLarge)
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(Modifier.size(5.dp).background(colors.primary, CircleShape))
-                        Text("LOCAL PREVIEW", style = MaterialTheme.typography.labelSmall, color = colors.primary)
-                    }
-                }
+                HeaderAction("Voice", RoxieIcons.Back, onClick = {
+                    focus.clearFocus()
+                    showVoice()
+                })
+                Text("Text chat", style = MaterialTheme.typography.titleLarge)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeaderAction("Chats", RoxieIcons.Chats, showChats)
@@ -333,11 +343,16 @@ private fun Conversation(state: SavedChat, chat: ChatViewModel, showChats: () ->
                 }
             }
         }
-        MessageComposer(state.draft, pending != null, chat::editDraft) {
-            focus.clearFocus()
-            pinned = true
-            chat.send()
-        }
+        MessageComposer(
+            draft = state.draft,
+            waiting = pending != null,
+            onDraft = chat::editDraft,
+            onSend = {
+                focus.clearFocus()
+                pinned = true
+                chat.send()
+            },
+        )
     }
     undoFromId?.let { id ->
         AlertDialog(
@@ -387,7 +402,12 @@ private fun HeaderDivider() {
 }
 
 @Composable
-private fun MessageComposer(draft: String, waiting: Boolean, onDraft: (String) -> Unit, onSend: () -> Unit) {
+private fun MessageComposer(
+    draft: String,
+    waiting: Boolean,
+    onDraft: (String) -> Unit,
+    onSend: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,6 +38,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -157,20 +157,17 @@ private fun OrbitPortrait() {
 }
 
 @Composable
-internal fun RoxieAvatar(size: Dp) {
+internal fun RoxieAvatar(size: Dp, deleting: Boolean = false) {
     val colors = MaterialTheme.colorScheme
-    Box(
+    val border = if (deleting) RoxieDeleteRed else colors.primary
+    Image(
+        painter = painterResource(if (deleting) R.drawable.roxie_avatar_red else R.drawable.roxie_avatar_cyan),
+        contentDescription = null,
+        alignment = Alignment.TopCenter,
+        contentScale = ContentScale.Crop,
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(colors.primaryContainer, colors.secondaryContainer)))
-            .border(1.dp, colors.primary.copy(alpha = 0.48f), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.roxie_avatar),
-            contentDescription = null,
-            modifier = Modifier.fillMaxSize(),
-        )
-    }
+            .border(1.dp, border.copy(alpha = 0.48f), CircleShape),
+    )
 }

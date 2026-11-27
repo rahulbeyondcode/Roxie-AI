@@ -103,6 +103,42 @@ internal object RoxieIcons {
         moveTo(14f, 10f)
         verticalLineTo(17f)
     }
+    val Mic = lineIcon("Mic") {
+        moveTo(9f, 6f)
+        quadTo(9f, 3f, 12f, 3f)
+        quadTo(15f, 3f, 15f, 6f)
+        verticalLineTo(11f)
+        quadTo(15f, 14f, 12f, 14f)
+        quadTo(9f, 14f, 9f, 11f)
+        close()
+        moveTo(5.5f, 11f)
+        quadTo(5.5f, 17.5f, 12f, 17.5f)
+        quadTo(18.5f, 17.5f, 18.5f, 11f)
+        moveTo(12f, 17.5f)
+        verticalLineTo(21f)
+        moveTo(9f, 21f)
+        horizontalLineTo(15f)
+    }
+    val Keyboard = lineIcon("Keyboard") {
+        moveTo(4f, 6f)
+        horizontalLineTo(20f)
+        quadTo(22f, 6f, 22f, 8f)
+        verticalLineTo(16f)
+        quadTo(22f, 18f, 20f, 18f)
+        horizontalLineTo(4f)
+        quadTo(2f, 18f, 2f, 16f)
+        verticalLineTo(8f)
+        quadTo(2f, 6f, 4f, 6f)
+        close()
+        moveTo(6f, 10f)
+        horizontalLineTo(7f)
+        moveTo(11.5f, 10f)
+        horizontalLineTo(12.5f)
+        moveTo(17f, 10f)
+        horizontalLineTo(18f)
+        moveTo(8f, 14f)
+        horizontalLineTo(16f)
+    }
 }
 
 private fun lineIcon(name: String, draw: PathBuilder.() -> Unit): ImageVector =

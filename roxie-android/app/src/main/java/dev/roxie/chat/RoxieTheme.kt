@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 internal val RoxieNight = Color(0xFF080B15)
+internal val RoxieDeleteRed = Color(0xFFFF626F)
 
 private val RoxieColors = darkColorScheme(
     primary = Color(0xFF72F2DE),

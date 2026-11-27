@@ -13,7 +13,7 @@ Roxie is a native Kotlin and Jetpack Compose chat prototype. It runs on Android 
 
    Alternatively, open `roxie-android/` in Android Studio and run the `app` configuration. If more than one device is connected, select the device in Android Studio or set `ANDROID_SERIAL` in the terminal.
 
-3. Open **Roxie**. The preview runs entirely on the device and uses scripted replies.
+3. Open **Roxie** to see the voice preview. Tap the circle to start a turn and tap again to finish, or choose **Cancel** to discard. You can also hold the circle and release to finish, or swipe down to the bin and release when it turns red to discard. Choose **Text chat** for offline conversations with scripted replies. Voice gestures are visual only and do not capture or send audio.
 
 To build without a device, run `./gradlew :app:assembleDebug`. The APK is `app/build/outputs/apk/debug/app-debug.apk`. To check the app, run `./gradlew :app:lintDebug :app:testDebugUnitTest`.
 
