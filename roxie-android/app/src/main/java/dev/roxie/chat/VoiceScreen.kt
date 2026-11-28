@@ -1,6 +1,11 @@
 package dev.roxie.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -51,6 +56,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,6 +85,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -91,9 +99,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 private enum class VoiceStage {
     Idle, Tap, Hold, Sending, Discarding;
@@ -105,25 +118,139 @@ private enum class VoiceStage {
 private const val IDLE_ORB_SCALE = 0.76f
 private const val SEND_LAUNCH_END = 0.62f
 private const val DISCARD_DROP_END = 0.66f
+private const val VOICE_APPROVAL_REQUIRED = "Open Text chat to review the pending change."
 
 @Composable
-internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
+internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val audio = remember(context) { VoiceAudio(context.applicationContext) }
+    val scope = rememberCoroutineScope()
     var stage by remember { mutableStateOf(VoiceStage.Idle) }
     var pressed by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     var swipeProgress by remember { mutableFloatStateOf(0f) }
     var swipeArmed by remember { mutableStateOf(false) }
+    var foreground by remember { mutableStateOf(false) }
+    var permissionMode by remember { mutableStateOf<VoiceStage?>(null) }
+    var startAfterPermission by remember { mutableStateOf(false) }
+    var finishRequest by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
+    var voiceJob by remember { mutableStateOf<Job?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var sendingLabel by remember { mutableStateOf("Transcribing…") }
     val completion = remember(stage) { Animatable(0f) }
+
+    val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val mode = permissionMode
+        permissionMode = null
+        when {
+            !granted -> notice = "Allow microphone access in Android settings to use voice mode."
+            mode == VoiceStage.Tap -> startAfterPermission = true
+            mode == VoiceStage.Hold -> notice = "Hold again to talk."
+        }
+    }
+    fun startVoice(mode: VoiceStage) {
+        if (!foreground || permissionMode != null) return
+        if (stage == VoiceStage.Tap && mode == VoiceStage.Hold) {
+            stage = VoiceStage.Hold
+            return
+        }
+        if (stage != VoiceStage.Idle) return
+        if (chat.state.value.active.pending != null) {
+            notice = VOICE_APPROVAL_REQUIRED
+            return
+        }
+        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            permissionMode = mode
+            microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+
+        val request = CompletableDeferred<Unit>()
+        finishRequest = request
+        notice = null
+        sendingLabel = "Transcribing…"
+        swipeProgress = 0f
+        swipeArmed = false
+        stage = mode
+        voiceJob = scope.launch {
+            var failureNotice = "Couldn’t record audio. Check the microphone and try again."
+            try {
+                val samples = audio.record { request.isCompleted }
+                failureNotice = "Couldn’t transcribe the recording. Try again."
+                val transcript = audio.transcribe(samples)
+                if (transcript.isBlank()) {
+                    notice = "No speech heard. Try again."
+                } else {
+                    val reply = chat.sendVoice(transcript)
+                    if (reply == null) {
+                        notice = VOICE_APPROVAL_REQUIRED
+                    } else {
+                        if (reply == ScriptedReply.Review) notice = VOICE_APPROVAL_REQUIRED
+                        sendingLabel = "Speaking…"
+                        failureNotice = "Couldn’t play the reply. You can read it in Text chat."
+                        audio.speak(reply)
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: VoiceRecordingLimit) {
+                notice = "Recording limit reached. Try a shorter turn."
+            } catch (error: Exception) {
+                Log.w("RoxieVoice", failureNotice, error)
+                notice = failureNotice
+            } finally {
+                if (finishRequest === request) {
+                    finishRequest = null
+                    if (stage.recording) {
+                        swipeProgress = 0f
+                        swipeArmed = false
+                        stage = VoiceStage.Idle
+                    }
+                }
+            }
+        }
+    }
+
+    fun finishVoice() {
+        stage = VoiceStage.Sending
+        finishRequest?.complete(Unit)
+    }
+
+    fun discardVoice() {
+        stage = VoiceStage.Discarding
+        voiceJob?.cancel()
+    }
+
     val tapOrb = {
         when (stage) {
-            VoiceStage.Idle -> stage = VoiceStage.Tap
-            VoiceStage.Tap -> stage = VoiceStage.Sending
+            VoiceStage.Idle -> startVoice(VoiceStage.Tap)
+            VoiceStage.Tap -> finishVoice()
             else -> Unit
         }
     }
+    val onTap by rememberUpdatedState(tapOrb)
+    val onHold by rememberUpdatedState { startVoice(VoiceStage.Hold) }
+    LifecycleResumeEffect(Unit) {
+        foreground = true
+        onPauseOrDispose {
+            foreground = false
+            voiceJob?.cancel()
+            finishRequest = null
+            pressed = false
+            swipeProgress = 0f
+            swipeArmed = false
+            stage = VoiceStage.Idle
+        }
+    }
+    LaunchedEffect(foreground, startAfterPermission) {
+        if (foreground && startAfterPermission) {
+            startAfterPermission = false
+            startVoice(VoiceStage.Tap)
+        }
+    }
     BackHandler(enabled = stage != VoiceStage.Idle) {
-        if (stage.recording) stage = VoiceStage.Discarding
+        if (stage.recording) discardVoice() else voiceJob?.cancel()
     }
     LaunchedEffect(stage) {
         if (stage.finishing) {
@@ -131,6 +258,7 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                 1f,
                 tween(durationMillis = if (stage == VoiceStage.Sending) 760 else 820, easing = LinearEasing),
             )
+            voiceJob?.join()
             swipeProgress = 0f
             swipeArmed = false
             stage = VoiceStage.Idle
@@ -192,7 +320,12 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                     .semantics {
                         role = Role.Button
                         contentDescription = "Roxie voice control"
-                        stateDescription = if (stage.recording) "Voice turn active" else "Ready"
+                        stateDescription = when {
+                            stage.recording -> "Voice turn active"
+                            stage == VoiceStage.Sending -> sendingLabel
+                            stage == VoiceStage.Discarding -> "Discarding"
+                            else -> "Ready"
+                        }
                         if (stage == VoiceStage.Idle || stage == VoiceStage.Tap) {
                             onClick(label = if (stage == VoiceStage.Idle) "Start voice turn" else "Finish voice turn") {
                                 tapOrb()
@@ -232,12 +365,11 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                                     up != null && (up.position - center).getDistance() <= visibleRadius
                                 }
                                 when (quickTap) {
-                                    true -> tapOrb()
+                                    true -> onTap()
                                     false -> Unit
                                     null -> if (!stage.finishing) {
-                                        swipeProgress = 0f
-                                        swipeArmed = false
-                                        stage = VoiceStage.Hold
+                                        onHold()
+                                        if (stage != VoiceStage.Hold) return@awaitEachGesture
                                         val discard = trackHoldSwipe(down) { position ->
                                             if (stage == VoiceStage.Hold) {
                                                 val touch = coordinates.localToRoot(position)
@@ -248,17 +380,13 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                                             swipeArmed
                                         }
                                         if (stage == VoiceStage.Hold) {
-                                            stage = if (discard == false) VoiceStage.Sending else VoiceStage.Discarding
+                                            if (discard == false) finishVoice() else discardVoice()
                                         }
                                     }
                                 }
                             } finally {
                                 pressed = false
-                                if (stage == VoiceStage.Hold) {
-                                    swipeProgress = 0f
-                                    swipeArmed = false
-                                    stage = VoiceStage.Idle
-                                }
+                                if (stage == VoiceStage.Hold) discardVoice()
                             }
                         }
                     }
@@ -307,7 +435,12 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                 ) {
                     Text("VOICE MODE", style = MaterialTheme.typography.labelSmall, color = colors.secondary)
                     Text("Ready when you are", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
-                    Text("Tap to start · Hold to talk", style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+                    Text(
+                        notice ?: "Tap to start · Hold to talk",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyLarge,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
 
@@ -325,7 +458,7 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                             else -> "Swipe to the bin to delete"
                         },
                         active = deleteActive,
-                        onClick = if (stage == VoiceStage.Tap) ({ stage = VoiceStage.Discarding }) else null,
+                        onClick = if (stage == VoiceStage.Tap) ({ discardVoice() }) else null,
                         modifier = Modifier.onGloballyPositioned { trashBounds = it.boundsInRoot() },
                         iconModifier = Modifier.graphicsLayer {
                             val impact = if (stage == VoiceStage.Discarding) {
@@ -342,13 +475,14 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                     )
                 }
                 VoiceStage.Sending -> {
+                    val launched by remember(completion) { derivedStateOf { completion.value >= SEND_LAUNCH_END } }
                     SendPulse(
                         progress = completion.asState(),
                         modifier = Modifier.align(Alignment.Center).offset(y = -sendRise)
                             .size(minOf(orbSize, 152.dp)),
                     )
                     Text(
-                        "Sending…",
+                        if (launched) sendingLabel else "Sending…",
                         modifier = footer.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.primary,

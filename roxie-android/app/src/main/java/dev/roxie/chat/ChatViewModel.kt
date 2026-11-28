@@ -1,11 +1,18 @@
 package dev.roxie.chat
 
+import androidx.annotation.RawRes
 import androidx.lifecycle.ViewModel
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 private const val MAX_QUERY_LENGTH = 4_000
+
+internal enum class ScriptedReply(val text: String, @get:RawRes val audio: Int) {
+    Review("I have a proposed memory change for you to review.", R.raw.voice_review),
+    FollowUp("I'm following. What would you like to explore next?", R.raw.voice_continue),
+    Acknowledged("Got it. This is a **scripted preview reply**.", R.raw.voice_acknowledged),
+}
 
 internal data class ChatMessage(
     val text: String,
@@ -67,24 +74,39 @@ internal class ChatViewModel(private val store: ChatStore) : ViewModel() {
 
     fun send() {
         val chat = _state.value.active
-        val query = chat.draft.trim()
-        if (chat.pending != null || query.isBlank()) return
+        send(chat, chat.draft, clearDraft = true)
+    }
 
-        val outgoing = ChatMessage(query, fromOwner = true)
+    fun sendVoice(transcript: String): ScriptedReply? =
+        send(_state.value.active, transcript, clearDraft = false)
+
+    private fun send(chat: SavedChat, text: String, clearDraft: Boolean): ScriptedReply? {
+        val query = text.trim().take(MAX_QUERY_LENGTH)
+        if (chat.pending != null || query.isBlank()) return null
+
         val turn = chat.messages.count { it.fromOwner } + 1
         val reply = when {
-            query.startsWith("remember", ignoreCase = true) || turn % 3 == 0 -> ChatMessage(
-                text = "I have a proposed memory change for you to review.",
-                proposal = PendingAction(
-                    id = UUID.randomUUID().toString(),
-                    title = "Save a memory",
-                    fields = listOf("Proposed memory" to query),
-                ),
-            )
-            turn % 2 == 0 -> ChatMessage("I'm following. What would you like to explore next?")
-            else -> ChatMessage("Got it. This is a **scripted preview reply**.")
+            query.startsWith("remember", ignoreCase = true) || turn % 3 == 0 -> ScriptedReply.Review
+            turn % 2 == 0 -> ScriptedReply.FollowUp
+            else -> ScriptedReply.Acknowledged
         }
-        updateChat(chat.copy(messages = chat.messages + listOf(outgoing, reply), draft = ""))
+        val proposal = if (reply == ScriptedReply.Review) {
+            PendingAction(
+                id = UUID.randomUUID().toString(),
+                title = "Save a memory",
+                fields = listOf("Proposed memory" to query),
+            )
+        } else {
+            null
+        }
+        val messages = chat.messages + listOf(ChatMessage(query, fromOwner = true), ChatMessage(reply.text, proposal = proposal))
+        updateChat(
+            chat.copy(
+                messages = messages,
+                draft = if (clearDraft) "" else chat.draft,
+            ),
+        )
+        return reply
     }
 
     fun decide(actionId: String, decision: Decision) {

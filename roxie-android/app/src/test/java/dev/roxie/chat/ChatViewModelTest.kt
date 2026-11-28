@@ -21,6 +21,23 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun `voice turns share the saved chat and its approval rules without clearing the text draft`() {
+        send("First message")
+        chat.editDraft("A draft for later")
+        assertNull(chat.sendVoice("  "))
+
+        assertEquals(ScriptedReply.FollowUp, chat.sendVoice("Second message"))
+        assertEquals(ScriptedReply.Review, chat.sendVoice("Third message"))
+        assertEquals("Third message", state.active.messages[state.active.messages.lastIndex - 1].text)
+        assertEquals("A draft for later", state.active.draft)
+        assertNotNull(state.active.pending)
+
+        val waiting = state
+        assertNull(chat.sendVoice("Blocked until review"))
+        assertEquals(waiting, openPreview().state.value)
+    }
+
+    @Test
     fun `every third message waits for a decision before allowing another turn`() {
         send("First")
         send("Second")
