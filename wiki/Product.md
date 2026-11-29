@@ -4,11 +4,11 @@ Roxie should reduce the user's mental load: remember what they entrust to it, un
 
 ## Confirmed direction
 
-- **Text first, voice-first long term.** Start with useful text chat and memory on Android. Voice, phone actions, vision and receipt/screenshot understanding remain future directions, not release promises. See [Android](Android.md).
+- **Voice-first Android preview, with Text chat available.** The app opens to tap or hold recording; Text chat is secondary and retains its offline history and approval flow. Replace the three local fake services when their contracts arrive. System assistant invocation, real phone actions, vision and receipt/screenshot understanding remain future directions. See [Android](Android.md).
 - **Natural language is the interface.** No commands, forms, manual category selection, spreadsheets or manual journaling as a prerequisite. Roxie should be warm, casual, lightly playful and concise. Summarise relevant results, not raw tool output; ask one short question when ambiguity matters.
 - **Remember context as well as facts.** Recall events and conversations the user chooses to preserve, link related people, places, tasks and dates, and answer both vague and exact questions. See [Memory design](Memory-Design.md).
 - **Act only within consent.** Default to reactive assistance; useful suggestions, gentle nudges and authorised reminders are goals, not permission for autonomous action. Ordinary durable memory changes require explicit approval; do not automatically save every chat. The proposed [financial capture exception](Transactions.md#consent-decision) is not approved.
-- **Local-first direction.** Aim for local storage and, when feasible, inference on consumer hardware. The hosted chat model is an interim compromise. Minimise collection and disclosure, and keep correction, deletion and recovery in the design. See [current data boundaries](Architecture.md#data-boundaries).
+- **Local-first direction.** Aim for local storage and, when feasible, inference on consumer hardware. The retired Brain used a hosted model as an interim compromise. No provider is connected to the current preview. Minimise collection and disclosure, and keep correction, deletion and recovery in the design. See [current data boundaries](Architecture.md#data-boundaries).
 
 Examples of the intended scope: household and shopping lists; tasks, deadlines and recurring or conditional reminders; amounts owed and to collect; people, meetings, events, travel and locations; and opt-in journal summaries or “what happened last week?” recall. Calendar and wearable integrations, habit insights and predictions are possibilities, not committed deliverables.
 
@@ -37,7 +37,7 @@ Illustrative draft, not a runtime contract:
 }
 ```
 
-[Brain](Brain.md#agent) documents the current prose prompt. JSON does not enforce permissions, validate output or improve accuracy on its own.
+[Brain](Brain.md#agent) documents the retired prototype's prose prompt. JSON does not enforce permissions, validate output or improve accuracy on its own.
 
 ## How to build
 

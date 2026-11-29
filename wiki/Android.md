@@ -1,15 +1,42 @@
 # Android assistant
 
-**Current app:** [Roxie for Android](../roxie-android/README.md) uses native Kotlin and Jetpack Compose. It opens to an animated, visual-only voice preview. **Text chat** opens the offline conversation screen with scripted replies and simulated memory approvals.
+**Current app:** [Roxie for Android](../roxie-android/README.md) is a native Kotlin and Jetpack Compose app. It opens to the voice orb. Recording and playback are real; the service responses are local samples. **Text chat** is a separate offline screen with scripted replies and simulated memory approvals.
 
-**Long-term goal:** Replace Google Assistant **as far as standard Android allows**, including performing supported phone actions. [Transaction tracking](Transactions.md) is a core use case. Voice, assistant invocation and phone integrations are not implemented.
+**Long-term goal:** Replace Google Assistant **as far as standard Android allows**, including performing supported phone actions. [Transaction tracking](Transactions.md) is a core use case. The current preview does not implement assistant invocation or phone integrations.
+
+## Voice preview
+
+| Control | Behaviour |
+| --- | --- |
+| First use | Android asks for microphone permission. After granting from a tap, recording can start as the app resumes. If permission interrupted a hold, hold again to record. |
+| Tap | Tap the orb to begin and tap it again to finish. **Cancel** discards the clip. |
+| Hold | Hold the orb to record and release to finish. To discard, drag to the bottom bin labelled **Swipe to the bin to delete**. It stays neutral until armed, then turns red and shows **Release to delete**. Release while armed to discard. |
+| Interruptions | Discard before finishing skips all three services and playback. A cancelled hold discards. Backgrounding cancels the current recording or voice job; Back discards a recording or cancels processing/playback. |
+
+The orb and waveform animate while recording. A turn is limited to 90 seconds. An empty recording, a blank transcript, and service or playback failures have separate notices. If speech preparation or playback fails after the reply arrives, the text remains available on the voice screen.
+
+## Voice service interfaces
+
+[`VoiceAudio.kt`](../roxie-android/app/src/main/java/dev/roxie/chat/VoiceAudio.kt) captures mono, 16 kHz, 16-bit PCM with `AudioRecord` and encodes finished recordings as in-memory WAV (`audio/wav`). [`VoiceTurnServices.kt`](../roxie-android/app/src/main/java/dev/roxie/chat/VoiceTurnServices.kt) runs the following sequence:
+
+| Step | Interface | Current preview |
+| --- | --- | --- |
+| Speech-to-text (STT) | `SpeechToText.transcribe(VoiceClip)` → transcript text | Accepts the WAV and returns a fixed sample; it does not recognise what was spoken. |
+| AI reply | `VoiceReplyService.reply(transcript)` → reply text | Returns a scripted answer for the sample transcript. |
+| Text-to-speech (TTS) | `TextToSpeech.synthesize(reply)` → encoded `VoiceClip` | Returns the bundled eSpeak NG recording that matches the answer. |
+| Playback | `VoiceAudio.play(VoiceClip)` | `MediaPlayer` plays the returned audio once from memory. |
+
+The voice screen reports the current step, then labels the fixed outputs **Sample transcript** (“Hello Roxie, this is a voice test.”) and **Sample reply** (“Got it. This is a scripted preview reply.”). Voice preview text is screen state; it does not append messages to Text chat, change a draft, or trigger an approval. The microphone WAV buffer is cleared after the STT call, including on failure or cancellation. The reply audio buffer is cleared when playback completes or the job ends. No microphone clip is written to disk.
+
+[`MainActivity.kt`](../roxie-android/app/src/main/java/dev/roxie/chat/MainActivity.kt) supplies the three fake services. Real adapters can replace them without changing the gestures or the sequence. Their endpoints, authentication, request/response formats, timeout/retry behaviour, and provider data handling still need decisions and tests. The [build](../roxie-android/app/build.gradle.kts) still pins the earlier Vosk recogniser and checksums its small US English model; the current fake STT does not use it. See [implementation history](History-and-Roadmap.md#android-and-voice-milestones).
 
 ## Text chat
 
-- **New chat** starts a separate conversation. **Chats** restores saved conversations, drafts, and pending approvals from app-private storage.
+- **New chat** starts a separate conversation. **Chats** reopens saved messages, drafts, and pending approvals from app-private storage, including after reopening the app.
 - Replies support Markdown formatting and web links, without loading remote images or executing HTML.
-- Review a proposal’s details before approving or declining. Sending is disabled until you make a choice. No real memory is changed during the preview.
-- Long-press a message and choose **Undo from here** to remove that message and everything after it. [Install or build the app](../roxie-android/README.md#run-on-a-phone-or-emulator) to try the offline flow.
+- Start a message with `Remember`, or reach the third, sixth, or a later multiple-of-three turn, to see a mock memory proposal. Sending pauses until you choose **Approve change** or **Decline**. A decision updates the chat, without writing actual memory.
+- Long-press a message and choose **Undo from here** to remove it and everything after it. Undoing a decision reopens its approval. Use a chat's options in **Chats** to delete that conversation and its draft; deleting the last chat creates a fresh one.
+- The app blocks screenshots and recent-app previews. See [installation and build instructions](../roxie-android/README.md#run-on-a-phone-or-emulator) and [verification evidence](Verification.md#android-and-voice-checks).
 
 ## Platform limits
 
@@ -27,7 +54,7 @@ Default-assistant selection does not confer OEM privileges. Root/Magisk, custom 
 
 ## Proposed first sequence
 
-1. Verify native text chat and approval with a compatible Brain on the target device. Design dedicated device credentials before broader deployment.
-2. Validate default-assistant invocation and quick capture on Android 15. Prototype push-to-talk as voice components become available.
+1. Test the preview on the target Android 15 phone. Replace the fake voice services once their contracts are available and exercise real audio, transcript, reply and cancellation paths. Design dedicated device credentials before broader deployment.
+2. Validate default-assistant invocation and quick capture on Android 15. In-app tap and hold already have a preview; invocation from outside the app is separate.
 3. Use synthetic, sanitised notification fixtures to validate [transaction capture and review](Transactions.md). Add authenticated, purpose-built sync only after deciding the data and consent boundaries.
-4. Add STT, TTS, voice activity detection, notifications/reminders and supported phone actions in stages. Usage or accessibility integrations are optional later. Wake word, offline sync, exact release scope, supported devices and distribution remain open.
+4. Evaluate voice activity detection, notifications/reminders and supported phone actions in stages. Usage or accessibility integrations are optional later. Wake word, offline sync, exact release scope, supported devices and distribution remain open.

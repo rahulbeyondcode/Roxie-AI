@@ -17,7 +17,7 @@ Evaluate Android's [`NotificationListenerService`](https://developer.android.com
 3. Apply scoped rules or previous corrections if supported by the evidence. Ask a short question when the purpose is unclear. The same merchant can serve different purposes; preserve exceptions and make learning reversible. Keep source and correction provenance. A normal expense is not the `money_i_owe` liability category.
 4. Evaluate dedicated transaction records, source/fingerprint metadata, merchant rules, and a correction trail; those are candidate entities, not tables or routes that exist. A suggested flow is capture → parse → deduplicate → classify or ask → record/review → optionally correct. Whether recording and classification are independent states, so uncategorised entries remain visible, is open.
 
-Prefer on-device or owner-controlled processing. Define encryption at rest/in transit, retention, redaction, correction, offline queue and sync before handling real alerts. Do not log raw alerts, include credentials in the app, or forward financial content to a hosted LLM without an explicit policy. Brain's authenticated `/api/ask` is a chat endpoint, **not** a financial ingestion contract. Any ingestion API needs its own authentication, validation and idempotency design.
+Prefer on-device or owner-controlled processing. Define encryption at rest/in transit, retention, redaction, correction, offline queue and sync before handling real alerts. Do not log raw alerts, include credentials in the app, or forward financial content to a hosted LLM without an explicit policy. The retired Brain's authenticated `/api/ask` was a chat endpoint. Any future ingestion API needs its own authentication, validation and idempotency design.
 
 ## Acceptance fixtures
 

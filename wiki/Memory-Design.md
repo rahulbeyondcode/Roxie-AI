@@ -1,6 +1,6 @@
 # Memory, retrieval and reminders
 
-This page defines target behaviour, not the deployed schema. The [Brain](Brain.md) currently has generic profile and memory tools; there is no validated batch extraction, due-date/status model or notification scheduler.
+This page defines target behaviour. The [retired Brain](Brain.md) had generic profile and memory tools; the current Android preview only simulates memory approvals. There is no validated batch extraction, due-date/status model or notification scheduler.
 
 ## Decisions and open design
 

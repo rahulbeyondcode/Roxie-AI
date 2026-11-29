@@ -1,6 +1,6 @@
 # Roxie project wiki
 
-This is Roxie's source of truth. It separates **implemented** (in the working tree), **verified** (supported by a named check), **decided** (accepted product direction), **proposed** (not approved) and **open** (a decision or test is still needed). Current behaviour is a single-owner text-chat prototype; voice-first assistance is the long-term vision.
+This is Roxie's source of truth. It separates **implemented** (in the working tree), **verified** (supported by a named check), **decided** (accepted product direction), **proposed** (not approved) and **open** (a decision or test is still needed). The current app opens to an offline voice API preview and has a separate scripted **Text chat**. Voice recording and reply playback are real; transcription, AI replies and speech synthesis use local fixtures. The old Brain has been retired.
 
 ## Start here
 
@@ -8,15 +8,14 @@ This is Roxie's source of truth. It separates **implemented** (in the working tr
 | --- | --- |
 | Product decisions, privacy principles and prompt direction | [Product](Product.md) |
 | What exists now and where information goes | [Architecture](Architecture.md) |
-| API, tools, consent enforcement and schema | [Brain](Brain.md) |
-| Android chat flow and setup | [Android](Android.md#text-chat) |
+| Voice controls, service interfaces, saved text chats and Android limits | [Android](Android.md) |
+| Retired Brain API, tools, consent enforcement and schema | [Brain](Brain.md) |
 | Installation, configuration, embedder, backup and troubleshooting | [Operations](Operations.md) |
 | Repo map | [Repository inventory](Repository-Inventory.md) |
 | What went right or wrong and what still needs fixing | [Audit findings](Audit-Findings.md) |
-| Past decisions and what to work on next | [History and roadmap](History-and-Roadmap.md) |
+| Feature history, November commit reconstruction and next steps | [History and roadmap](History-and-Roadmap.md) |
 | Test evidence and limits | [Verification](Verification.md) |
 | Memory and reminder design, with acceptance scenarios | [Memory design](Memory-Design.md) |
-| Native Android and assistant role | [Android](Android.md) |
 | Expense capture, classification and open consent decision | [Transactions](Transactions.md) |
 | Voice enrolment, speaker matching and prototype options | [Speaker identification](Speaker-Identification.md) |
 

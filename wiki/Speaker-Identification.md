@@ -2,6 +2,8 @@
 
 **Future capability; no prototype or engine selected.** Identify enrolled people from normal speech without requiring a fixed phrase. Speech-to-text (STT) determines **what was said**; speaker identification estimates **who said it**; diarization segments **who spoke when**, initially with labels such as “speaker A”. Keep these components separate.
 
+The [Android voice preview](Android.md#voice-preview) verifies microphone capture and a voice turn using sample service responses. It does not enrol speakers, create voice profiles or identify anyone.
+
 ## First prototype
 
 - **Enrolment:** With the speaker's consent and owner approval, collect several natural utterances, show engine-reported progress or quality where available, and save a versioned profile. Prefer local storage of embeddings or engine profiles over permanent raw recordings; delete temporary audio after enrolment or evaluation. Voice profiles are still sensitive biometric data. Protect adding, changing and deleting them; require owner authentication for replacing the owner's profile.

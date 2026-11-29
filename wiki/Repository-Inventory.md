@@ -1,23 +1,16 @@
 # Repository inventory
 
-Map of project files in the **working tree**, including new code not yet staged. Links point to working copies, not index stages. The wiki is indexed by its own [home page](README.md). Local credentials, installed dependencies, generated builds, editor settings and Git internals are not project source.
+Map of current project files. The wiki is indexed by its own [home page](README.md). Local credentials, installed dependencies, generated builds, editor settings and Git internals are not project source.
 
 ## Root and CI
 
-- [Compose](../docker-compose.yml), [Compose env template](../.env.docker.example) and [ignore rules](../.gitignore): local service setup and safe handling of development files.
-- [Verification workflow](../.github/workflows/verify.yml): JS install checks, lint, typecheck/build, fixtures, Python syntax and Compose validation.
+- [Compose](../docker-compose.yml) and its [env template](../.env.docker.example) preserve the legacy setup; they do not run the full backend on current `master`. [Ignore rules](../.gitignore) keep local env files and builds out of Git.
+- [Verification workflow](../.github/workflows/verify.yml): Android SDK setup, lint, unit tests, debug and release builds, Python syntax and Compose configuration validation.
 
-## Brain
+## Retired source
 
-| Area | Files |
-| --- | --- |
-| Build and config | [Manifest](../roxie-brain/package.json), [lockfile](../roxie-brain/pnpm-lock.yaml), [build allowlist](../roxie-brain/pnpm-workspace.yaml), [TypeScript](../roxie-brain/tsconfig.json), [ESLint](../roxie-brain/eslint.config.js), [Prettier](../roxie-brain/.prettierrc), [Dockerfile](../roxie-brain/Dockerfile), [Docker ignore](../roxie-brain/.dockerignore), [env template](../roxie-brain/.env.example) |
-| Server and agent | [Entry/startup](../roxie-brain/src/app.ts), [Express routes and approval](../roxie-brain/src/http.ts), [sessions](../roxie-brain/src/sessions.ts), [LangChain agent](../roxie-brain/src/chat.ts) |
-| Database | [Pool and transactions](../roxie-brain/src/db/index.ts), [schema and migrations](../roxie-brain/src/db/schema.ts), [category seeds](../roxie-brain/src/db/seed.ts) |
-| Helpers | [Environment validation](../roxie-brain/src/helpers/env.ts), [model/port constants and prompts](../roxie-brain/src/helpers/config.ts), [embedding client](../roxie-brain/src/helpers/get-embeddings.ts), [category resolution](../roxie-brain/src/helpers/category-helper.ts), [owner name lookup](../roxie-brain/src/helpers/profile-loader.ts), [public HTTP errors](../roxie-brain/src/helpers/utils.ts) |
-| Tool framework | [Registry](../roxie-brain/src/tools/index.ts), [validation and proposal wrappers](../roxie-brain/src/tools/contracts.ts) |
-| Tool implementations | [Clock](../roxie-brain/src/tools/getCurrentDateTime.ts), [store](../roxie-brain/src/tools/storeData.ts), [search](../roxie-brain/src/tools/searchData.ts), [retrieve](../roxie-brain/src/tools/retrieveData.ts), [update](../roxie-brain/src/tools/updateData.ts), [delete](../roxie-brain/src/tools/deleteData.ts), [profile set](../roxie-brain/src/tools/setProfile.ts), [profile list](../roxie-brain/src/tools/listProfile.ts), [profile delete](../roxie-brain/src/tools/deleteProfile.ts) |
-| Tests | [HTTP fixture](../roxie-brain/test/http.test.ts), [agent/pgvector fixture](../roxie-brain/test/db.test.ts) |
+- `roxie-web-chat/` was replaced by Android. Its [earlier published source](https://github.com/rahulbeyondcode/Roxie-AI/tree/4cd1a0f8571b2cc08364da05a2027f4e9f340259/roxie-web-chat) remains in Git history.
+- `roxie-brain/` was retired and backed up privately. [Brain and memory](Brain.md) describes the last local version and links the earlier published source. The legacy Compose file still refers to it; current CI does not build it.
 
 ## Embedder
 
@@ -29,6 +22,7 @@ Map of project files in the **working tree**, including new code not yet staged.
 | Area | Files |
 | --- | --- |
 | Build and setup | [Install guide](../roxie-android/README.md), [Gradle settings](../roxie-android/settings.gradle.kts), [app build](../roxie-android/app/build.gradle.kts), [manifest](../roxie-android/app/src/main/AndroidManifest.xml) |
-| UI | [Activity and theme](../roxie-android/app/src/main/java/dev/roxie/chat/MainActivity.kt), [sign-in, conversation and approvals](../roxie-android/app/src/main/java/dev/roxie/chat/ChatScreen.kt), [Markdown](../roxie-android/app/src/main/java/dev/roxie/chat/ChatMarkdown.kt) |
-| API and state | [Brain HTTP client](../roxie-android/app/src/main/java/dev/roxie/chat/BrainApi.kt), [chat state](../roxie-android/app/src/main/java/dev/roxie/chat/ChatViewModel.kt), [HTTPS policy](../roxie-android/app/src/main/res/xml/network_security_config.xml), [debug loopback exception](../roxie-android/app/src/debug/res/xml/network_security_config.xml) |
-| Tests | [HTTP client](../roxie-android/app/src/test/java/dev/roxie/chat/BrainApiTest.kt), [chat state](../roxie-android/app/src/test/java/dev/roxie/chat/ChatViewModelTest.kt), [Markdown safety](../roxie-android/app/src/test/java/dev/roxie/chat/ChatMarkdownTest.kt) |
+| UI | [Activity and voice adapter injection](../roxie-android/app/src/main/java/dev/roxie/chat/MainActivity.kt), [theme](../roxie-android/app/src/main/java/dev/roxie/chat/RoxieTheme.kt), [voice orb and gestures](../roxie-android/app/src/main/java/dev/roxie/chat/VoiceScreen.kt), [navigation, conversation and approvals](../roxie-android/app/src/main/java/dev/roxie/chat/ChatScreen.kt), [Markdown](../roxie-android/app/src/main/java/dev/roxie/chat/ChatMarkdown.kt) |
+| Voice | [Capture, WAV and playback](../roxie-android/app/src/main/java/dev/roxie/chat/VoiceAudio.kt), [service interfaces and fakes](../roxie-android/app/src/main/java/dev/roxie/chat/VoiceTurnServices.kt), [bundled reply audio](../roxie-android/app/src/main/res/raw), [model licence](../roxie-android/app/src/main/assets/voice-LICENSE.txt) |
+| Chat and retained client | [Chat state and mock approvals](../roxie-android/app/src/main/java/dev/roxie/chat/ChatViewModel.kt), [app-private chat persistence](../roxie-android/app/src/main/java/dev/roxie/chat/ChatStore.kt), [retained Brain HTTP client](../roxie-android/app/src/main/java/dev/roxie/chat/BrainApi.kt) |
+| Tests | [Voice service sequence and cleanup](../roxie-android/app/src/test/java/dev/roxie/chat/VoiceTurnServicesTest.kt), [chat state](../roxie-android/app/src/test/java/dev/roxie/chat/ChatViewModelTest.kt), [Markdown safety](../roxie-android/app/src/test/java/dev/roxie/chat/ChatMarkdownTest.kt), [retained HTTP client fixtures](../roxie-android/app/src/test/java/dev/roxie/chat/BrainApiTest.kt) |
