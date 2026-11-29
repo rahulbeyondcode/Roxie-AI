@@ -100,7 +100,7 @@ internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
                 contentAlignment = Alignment.TopCenter,
             ) {
                 when (page) {
-                    RoxiePage.Voice -> VoiceScreen(chat, onOpenTextChat = { page = RoxiePage.Chat })
+                    RoxiePage.Voice -> VoiceScreen(onOpenTextChat = { page = RoxiePage.Chat })
                     RoxiePage.History -> ChatList(
                         state = state,
                         onBack = { page = RoxiePage.Chat },

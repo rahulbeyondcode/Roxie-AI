@@ -41,6 +41,12 @@ internal object RoxieIcons {
         lineTo(12f, 4f)
         lineTo(19f, 11f)
     }
+    val Play = lineIcon("Play") {
+        moveTo(7f, 4f)
+        lineTo(20f, 12f)
+        lineTo(7f, 20f)
+        close()
+    }
     val Back = lineIcon("Back") {
         moveTo(20f, 12f)
         horizontalLineTo(4f)

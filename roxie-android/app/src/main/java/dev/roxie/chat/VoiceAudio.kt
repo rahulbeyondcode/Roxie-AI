@@ -7,11 +7,14 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.SystemClock
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
@@ -62,17 +65,39 @@ internal class VoiceAudio(private val context: Context) {
 
     private suspend fun readSamples(recorder: AudioRecord, finishRequested: () -> Boolean): ShortArray {
         val samples = ShortArray(MAX_RECORDING_SAMPLES)
-        val deadline = SystemClock.elapsedRealtime() + MAX_RECORDING_SECONDS * 1_000L
-        var length = 0
-        while (true) {
-            currentCoroutineContext().ensureActive()
-            val finishing = finishRequested()
-            if (length == samples.size || SystemClock.elapsedRealtime() >= deadline) throw VoiceRecordingLimit()
-            val read = recorder.read(samples, length, minOf(2_048, samples.size - length), AudioRecord.READ_NON_BLOCKING)
-            if (read < 0) throw IOException("Microphone read failed ($read)")
-            length += read
-            if (finishing) return samples.copyOf(length)
-            if (read == 0) delay(20)
+        try {
+            val deadline = SystemClock.elapsedRealtime() + MAX_RECORDING_SECONDS * 1_000L
+            var length = 0
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                val finishing = finishRequested()
+                if (length == samples.size || SystemClock.elapsedRealtime() >= deadline) throw VoiceRecordingLimit()
+                val read = recorder.read(samples, length, minOf(2_048, samples.size - length), AudioRecord.READ_NON_BLOCKING)
+                if (read < 0) throw IOException("Microphone read failed ($read)")
+                length += read
+                if (finishing) return samples.copyOf(length)
+                if (read == 0) delay(20)
+            }
+        } finally {
+            samples.fill(0)
+        }
+    }
+
+    suspend fun playRecording(samples: ShortArray) {
+        val clip = try {
+            RecordedWave(samples)
+        } finally {
+            samples.fill(0)
+        }
+        clip.use {
+            val player = MediaPlayer()
+            try {
+                player.setAudioAttributes(speechAttributes)
+                player.setDataSource(clip)
+                awaitPlayback(player, prepare = true)
+            } finally {
+                player.release()
+            }
         }
     }
 
@@ -122,28 +147,87 @@ internal class VoiceAudio(private val context: Context) {
     }
 
     suspend fun speak(reply: ScriptedReply) {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
-        val player = MediaPlayer.create(context, reply.audio, attributes, AudioManager.AUDIO_SESSION_ID_GENERATE)
+        val player = MediaPlayer.create(context, reply.audio, speechAttributes, AudioManager.AUDIO_SESSION_ID_GENERATE)
             ?: throw IOException("Could not open scripted reply audio")
         try {
-            suspendCancellableCoroutine { playback ->
-                player.setOnCompletionListener { playback.resume(Unit) }
-                player.setOnErrorListener { _, error, detail ->
-                    playback.resumeWithException(IOException("Reply playback failed ($error, $detail)"))
-                    true
-                }
-                player.start()
-            }
+            awaitPlayback(player)
         } finally {
             player.release()
         }
     }
 
+    private suspend fun awaitPlayback(player: MediaPlayer, prepare: Boolean = false) =
+        suspendCancellableCoroutine { playback ->
+            player.setOnCompletionListener {
+                if (playback.isActive) playback.resume(Unit)
+            }
+            player.setOnErrorListener { _, error, detail ->
+                if (playback.isActive) {
+                    playback.resumeWithException(IOException("Audio playback failed ($error, $detail)"))
+                }
+                true
+            }
+            if (prepare) {
+                player.setOnPreparedListener {
+                    if (playback.isActive) {
+                        try {
+                            it.start()
+                        } catch (error: IllegalStateException) {
+                            playback.resumeWithException(error)
+                        }
+                    }
+                }
+                player.prepareAsync()
+            } else {
+                player.start()
+            }
+        }
+
     private companion object {
         val recordingLock = Mutex()
         val modelLock = Mutex()
+        val speechAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+            .build()
+    }
+}
+
+private class RecordedWave(samples: ShortArray) : MediaDataSource() {
+    private val wave = ByteBuffer.allocate(44 + samples.size * Short.SIZE_BYTES)
+        .order(ByteOrder.LITTLE_ENDIAN)
+        .apply {
+            // WAVE stores the recorder's mono 16-bit PCM as little-endian samples.
+            val audioBytes = samples.size * Short.SIZE_BYTES
+            put("RIFF".toByteArray())
+            putInt(36 + audioBytes)
+            put("WAVEfmt ".toByteArray())
+            putInt(16) // Size of the PCM format block.
+            putShort(1) // PCM format.
+            putShort(1) // Mono.
+            putInt(SAMPLE_RATE)
+            putInt(SAMPLE_RATE * Short.SIZE_BYTES)
+            putShort(Short.SIZE_BYTES.toShort())
+            putShort(Short.SIZE_BITS.toShort())
+            put("data".toByteArray())
+            putInt(audioBytes)
+            asShortBuffer().put(samples)
+        }.array()
+
+    override fun getSize(): Long = wave.size.toLong()
+
+    @Synchronized
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (size == 0) return 0
+        if (position >= wave.size) return -1
+        val start = position.toInt()
+        val length = minOf(size, wave.size - start)
+        wave.copyInto(buffer, offset, start, start + length)
+        return length
+    }
+
+    @Synchronized
+    override fun close() {
+        wave.fill(0)
     }
 }

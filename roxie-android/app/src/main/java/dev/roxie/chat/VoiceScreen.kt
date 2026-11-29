@@ -109,19 +109,19 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private enum class VoiceStage {
-    Idle, Tap, Hold, Sending, Discarding;
+    Idle, Tap, Hold, Playing, Discarding;
 
     val recording: Boolean get() = this == Tap || this == Hold
-    val finishing: Boolean get() = this == Sending || this == Discarding
+    val finishing: Boolean get() = this == Playing || this == Discarding
 }
 
 private const val IDLE_ORB_SCALE = 0.76f
-private const val SEND_LAUNCH_END = 0.62f
+private const val PLAY_LAUNCH_END = 0.62f
 private const val DISCARD_DROP_END = 0.66f
-private const val VOICE_APPROVAL_REQUIRED = "Open Text chat to review the pending change."
+private const val PLAYING_RECORDING = "Playing recording…"
 
 @Composable
-internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
+internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val audio = remember(context) { VoiceAudio(context.applicationContext) }
@@ -137,7 +137,6 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
     var finishRequest by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
     var voiceJob by remember { mutableStateOf<Job?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
-    var sendingLabel by remember { mutableStateOf("Transcribing…") }
     val completion = remember(stage) { Animatable(0f) }
 
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -156,10 +155,6 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
             return
         }
         if (stage != VoiceStage.Idle) return
-        if (chat.state.value.active.pending != null) {
-            notice = VOICE_APPROVAL_REQUIRED
-            return
-        }
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             permissionMode = mode
             microphonePermission.launch(Manifest.permission.RECORD_AUDIO)
@@ -169,7 +164,6 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
         val request = CompletableDeferred<Unit>()
         finishRequest = request
         notice = null
-        sendingLabel = "Transcribing…"
         swipeProgress = 0f
         swipeArmed = false
         stage = mode
@@ -177,20 +171,11 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
             var failureNotice = "Couldn’t record audio. Check the microphone and try again."
             try {
                 val samples = audio.record { request.isCompleted }
-                failureNotice = "Couldn’t transcribe the recording. Try again."
-                val transcript = audio.transcribe(samples)
-                if (transcript.isBlank()) {
-                    notice = "No speech heard. Try again."
+                if (samples.isEmpty()) {
+                    notice = "No audio captured. Try recording for a little longer."
                 } else {
-                    val reply = chat.sendVoice(transcript)
-                    if (reply == null) {
-                        notice = VOICE_APPROVAL_REQUIRED
-                    } else {
-                        if (reply == ScriptedReply.Review) notice = VOICE_APPROVAL_REQUIRED
-                        sendingLabel = "Speaking…"
-                        failureNotice = "Couldn’t play the reply. You can read it in Text chat."
-                        audio.speak(reply)
-                    }
+                    failureNotice = "Couldn’t play the recording. Try again."
+                    audio.playRecording(samples)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -213,7 +198,7 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
     }
 
     fun finishVoice() {
-        stage = VoiceStage.Sending
+        stage = VoiceStage.Playing
         finishRequest?.complete(Unit)
     }
 
@@ -256,7 +241,7 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
         if (stage.finishing) {
             completion.animateTo(
                 1f,
-                tween(durationMillis = if (stage == VoiceStage.Sending) 760 else 820, easing = LinearEasing),
+                tween(durationMillis = if (stage == VoiceStage.Playing) 760 else 820, easing = LinearEasing),
             )
             voiceJob?.join()
             swipeProgress = 0f
@@ -322,7 +307,7 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
                         contentDescription = "Roxie voice control"
                         stateDescription = when {
                             stage.recording -> "Voice turn active"
-                            stage == VoiceStage.Sending -> sendingLabel
+                            stage == VoiceStage.Playing -> PLAYING_RECORDING
                             stage == VoiceStage.Discarding -> "Discarding"
                             else -> "Ready"
                         }
@@ -399,8 +384,8 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
                         val baseScale = scale.value * pressScale.value
                         var orbScale = baseScale * dragScale
                         when (stage) {
-                            VoiceStage.Sending -> {
-                                val time = (completion.value / SEND_LAUNCH_END).coerceIn(0f, 1f)
+                            VoiceStage.Playing -> {
+                                val time = (completion.value / PLAY_LAUNCH_END).coerceIn(0f, 1f)
                                 val rise = FastOutSlowInEasing.transform(time)
                                 translationY = dragOffset * (1f - rise) - sendRise.toPx() * rise
                                 orbScale = baseScale * (dragScale + 0.10f * sin(PI * time).toFloat())
@@ -474,15 +459,14 @@ internal fun VoiceScreen(chat: ChatViewModel, onOpenTextChat: () -> Unit) {
                         },
                     )
                 }
-                VoiceStage.Sending -> {
-                    val launched by remember(completion) { derivedStateOf { completion.value >= SEND_LAUNCH_END } }
-                    SendPulse(
+                VoiceStage.Playing -> {
+                    PlaybackPulse(
                         progress = completion.asState(),
                         modifier = Modifier.align(Alignment.Center).offset(y = -sendRise)
                             .size(minOf(orbSize, 152.dp)),
                     )
                     Text(
-                        if (launched) sendingLabel else "Sending…",
+                        PLAYING_RECORDING,
                         modifier = footer.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.primary,
@@ -533,7 +517,7 @@ private fun VoiceAction(
 }
 
 @Composable
-private fun SendPulse(progress: State<Float>, modifier: Modifier) {
+private fun PlaybackPulse(progress: State<Float>, modifier: Modifier) {
     val cyan = MaterialTheme.colorScheme.primary
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
@@ -549,7 +533,7 @@ private fun SendPulse(progress: State<Float>, modifier: Modifier) {
             }
         }
         Icon(
-            RoxieIcons.Send,
+            RoxieIcons.Play,
             contentDescription = null,
             tint = cyan,
             modifier = Modifier.size(42.dp).graphicsLayer {
