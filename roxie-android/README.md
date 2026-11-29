@@ -14,9 +14,11 @@ Roxie is a native Kotlin and Jetpack Compose chat prototype. It runs on Android 
    Alternatively, open `roxie-android/` in Android Studio and run the `app` configuration. If more than one device is connected, select the device in Android Studio or set `ANDROID_SERIAL` in the terminal.
 
 3. Open **Roxie** and grant microphone access on first use. Tap the circle to start a turn and tap again to finish, or choose **Cancel** to discard. You can also hold the circle and release to finish, or swipe down to the bin and release when it turns red to discard.
-4. Roxie plays the finished recording back once and clears it when playback ends. The clip stays in memory: no audio file, transcript, or chat message is created. Choose **Text chat** to read the conversation, continue typing, or review a pending change.
+4. The voice preview sends finished recordings through three local fake services: speech-to-text returns a sample transcript, the reply service returns a scripted answer, and text-to-speech supplies the matching audio. Roxie shows the sample text and plays the answer. The microphone clip is cleared from memory after the speech-to-text call. The preview does not make network requests or add messages to **Text chat**.
 
-To build without a device, run `./gradlew :app:assembleDebug`. The APK is `app/build/outputs/apk/debug/app-debug.apk`. The first build still downloads and bundles the [Vosk small US English model](https://alphacephei.com/vosk/models) (about 40 MB, Apache 2.0). The model and eSpeak NG reply audio are kept for when voice chat resumes. To check the app, run `./gradlew :app:lintDebug :app:testDebugUnitTest`.
+To build without a device, run `./gradlew :app:assembleDebug`. The APK is `app/build/outputs/apk/debug/app-debug.apk`. The APK still bundles the [Vosk small US English model](https://alphacephei.com/vosk/models) and the eSpeak NG reply fixture. The fake speech-to-text service does not use the model. To check the app, run `./gradlew :app:lintDebug :app:testDebugUnitTest`.
+
+When endpoints are available, provide `SpeechToText`, `VoiceReplyService`, and `TextToSpeech` implementations in `MainActivity.kt`. The interfaces in `VoiceTurnServices.kt` take a WAV recording, a transcript, and reply text respectively. Text-to-speech returns encoded audio playable by Android. Endpoint URLs, authentication, and request/response formats belong in the adapters.
 
 ## Chat preview
 

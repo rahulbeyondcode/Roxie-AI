@@ -82,7 +82,7 @@ import java.util.Date
 private enum class RoxiePage { Voice, Chat, History }
 
 @Composable
-internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
+internal fun RoxieScreen(state: ChatState, chat: ChatViewModel, voiceServices: VoiceTurnServices) {
     var page by rememberSaveable { mutableStateOf(RoxiePage.Voice) }
     val colors = MaterialTheme.colorScheme
     BackHandler(enabled = page != RoxiePage.Voice) {
@@ -100,7 +100,7 @@ internal fun RoxieScreen(state: ChatState, chat: ChatViewModel) {
                 contentAlignment = Alignment.TopCenter,
             ) {
                 when (page) {
-                    RoxiePage.Voice -> VoiceScreen(onOpenTextChat = { page = RoxiePage.Chat })
+                    RoxiePage.Voice -> VoiceScreen(voiceServices, onOpenTextChat = { page = RoxiePage.Chat })
                     RoxiePage.History -> ChatList(
                         state = state,
                         onBack = { page = RoxiePage.Chat },

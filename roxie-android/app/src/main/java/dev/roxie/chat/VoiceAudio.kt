@@ -83,17 +83,19 @@ internal class VoiceAudio(private val context: Context) {
         }
     }
 
-    suspend fun playRecording(samples: ShortArray) {
-        val clip = try {
-            RecordedWave(samples)
+    fun encodeRecording(samples: ShortArray): VoiceClip =
+        try {
+            VoiceClip(encodeWave(samples), WAV_MIME_TYPE)
         } finally {
             samples.fill(0)
         }
-        clip.use {
+
+    suspend fun play(clip: VoiceClip) {
+        MemoryAudioSource(clip.bytes).use { source ->
             val player = MediaPlayer()
             try {
                 player.setAudioAttributes(speechAttributes)
-                player.setDataSource(clip)
+                player.setDataSource(source)
                 awaitPlayback(player, prepare = true)
             } finally {
                 player.release()
@@ -193,8 +195,8 @@ internal class VoiceAudio(private val context: Context) {
     }
 }
 
-private class RecordedWave(samples: ShortArray) : MediaDataSource() {
-    private val wave = ByteBuffer.allocate(44 + samples.size * Short.SIZE_BYTES)
+private fun encodeWave(samples: ShortArray): ByteArray =
+    ByteBuffer.allocate(44 + samples.size * Short.SIZE_BYTES)
         .order(ByteOrder.LITTLE_ENDIAN)
         .apply {
             // WAVE stores the recorder's mono 16-bit PCM as little-endian samples.
@@ -214,20 +216,21 @@ private class RecordedWave(samples: ShortArray) : MediaDataSource() {
             asShortBuffer().put(samples)
         }.array()
 
-    override fun getSize(): Long = wave.size.toLong()
+private class MemoryAudioSource(private val bytes: ByteArray) : MediaDataSource() {
+    override fun getSize(): Long = bytes.size.toLong()
 
     @Synchronized
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
-        if (position >= wave.size) return -1
+        if (position >= bytes.size) return -1
         val start = position.toInt()
-        val length = minOf(size, wave.size - start)
-        wave.copyInto(buffer, offset, start, start + length)
+        val length = minOf(size, bytes.size - start)
+        bytes.copyInto(buffer, offset, start, start + length)
         return length
     }
 
     @Synchronized
     override fun close() {
-        wave.fill(0)
+        bytes.fill(0)
     }
 }

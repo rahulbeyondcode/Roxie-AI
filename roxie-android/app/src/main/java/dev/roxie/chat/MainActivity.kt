@@ -28,9 +28,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(RoxieNight.toArgb()),
         )
+        val voiceServices = previewVoiceServices(applicationContext)
         setContent {
             RoxieTheme {
-                RoxieScreen(chat.state.collectAsStateWithLifecycle().value, chat)
+                RoxieScreen(chat.state.collectAsStateWithLifecycle().value, chat, voiceServices)
             }
         }
     }

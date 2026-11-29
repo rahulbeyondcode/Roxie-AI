@@ -109,19 +109,34 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private enum class VoiceStage {
-    Idle, Tap, Hold, Playing, Discarding;
+    Idle, Tap, Hold, Processing, Discarding;
 
     val recording: Boolean get() = this == Tap || this == Hold
-    val finishing: Boolean get() = this == Playing || this == Discarding
+    val finishing: Boolean get() = this == Processing || this == Discarding
 }
 
 private const val IDLE_ORB_SCALE = 0.76f
-private const val PLAY_LAUNCH_END = 0.62f
+private const val SEND_LAUNCH_END = 0.62f
 private const val DISCARD_DROP_END = 0.66f
-private const val PLAYING_RECORDING = "Playing recording…"
+
+private val VoiceTurnStep.status: String
+    get() = when (this) {
+        VoiceTurnStep.Transcribing -> "Transcribing…"
+        VoiceTurnStep.GettingReply -> "Getting a reply…"
+        VoiceTurnStep.Synthesizing -> "Preparing voice…"
+        VoiceTurnStep.Playing -> "Playing reply…"
+    }
+
+private val VoiceTurnStep.errorNotice: String
+    get() = when (this) {
+        VoiceTurnStep.Transcribing -> "Couldn’t transcribe the recording. Try again."
+        VoiceTurnStep.GettingReply -> "Couldn’t get a reply. Try again."
+        VoiceTurnStep.Synthesizing -> "Couldn’t prepare the spoken reply."
+        VoiceTurnStep.Playing -> "Couldn’t play the spoken reply."
+    }
 
 @Composable
-internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
+internal fun VoiceScreen(services: VoiceTurnServices, onOpenTextChat: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
     val audio = remember(context) { VoiceAudio(context.applicationContext) }
@@ -137,6 +152,7 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
     var finishRequest by remember { mutableStateOf<CompletableDeferred<Unit>?>(null) }
     var voiceJob by remember { mutableStateOf<Job?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf<VoiceTurnProgress?>(null) }
     val completion = remember(stage) { Animatable(0f) }
 
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -164,24 +180,28 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
         val request = CompletableDeferred<Unit>()
         finishRequest = request
         notice = null
+        progress = null
         swipeProgress = 0f
         swipeArmed = false
         stage = mode
         voiceJob = scope.launch {
-            var failureNotice = "Couldn’t record audio. Check the microphone and try again."
             try {
                 val samples = audio.record { request.isCompleted }
                 if (samples.isEmpty()) {
                     notice = "No audio captured. Try recording for a little longer."
                 } else {
-                    failureNotice = "Couldn’t play the recording. Try again."
-                    audio.playRecording(samples)
+                    val recording = audio.encodeRecording(samples)
+                    services.run(recording, play = audio::play) { progress = it }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: VoiceRecordingLimit) {
                 notice = "Recording limit reached. Try a shorter turn."
+            } catch (_: NoVoiceTranscript) {
+                notice = "No speech recognised. Try another recording."
             } catch (error: Exception) {
+                val failureNotice = progress?.step?.errorNotice
+                    ?: "Couldn’t record audio. Check the microphone and try again."
                 Log.w("RoxieVoice", failureNotice, error)
                 notice = failureNotice
             } finally {
@@ -198,7 +218,7 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
     }
 
     fun finishVoice() {
-        stage = VoiceStage.Playing
+        stage = VoiceStage.Processing
         finishRequest?.complete(Unit)
     }
 
@@ -241,7 +261,7 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
         if (stage.finishing) {
             completion.animateTo(
                 1f,
-                tween(durationMillis = if (stage == VoiceStage.Playing) 760 else 820, easing = LinearEasing),
+                tween(durationMillis = if (stage == VoiceStage.Processing) 760 else 820, easing = LinearEasing),
             )
             voiceJob?.join()
             swipeProgress = 0f
@@ -307,7 +327,7 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                         contentDescription = "Roxie voice control"
                         stateDescription = when {
                             stage.recording -> "Voice turn active"
-                            stage == VoiceStage.Playing -> PLAYING_RECORDING
+                            stage == VoiceStage.Processing -> (progress?.step ?: VoiceTurnStep.Transcribing).status
                             stage == VoiceStage.Discarding -> "Discarding"
                             else -> "Ready"
                         }
@@ -384,8 +404,8 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                         val baseScale = scale.value * pressScale.value
                         var orbScale = baseScale * dragScale
                         when (stage) {
-                            VoiceStage.Playing -> {
-                                val time = (completion.value / PLAY_LAUNCH_END).coerceIn(0f, 1f)
+                            VoiceStage.Processing -> {
+                                val time = (completion.value / SEND_LAUNCH_END).coerceIn(0f, 1f)
                                 val rise = FastOutSlowInEasing.transform(time)
                                 translationY = dragOffset * (1f - rise) - sendRise.toPx() * rise
                                 orbScale = baseScale * (dragScale + 0.10f * sin(PI * time).toFloat())
@@ -408,24 +428,39 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
             )
 
             val homeFade = Modifier.graphicsLayer { alpha = idleAlpha.value }
-            if (idle) {
+            val transcript = progress?.transcript
+            val reply = progress?.reply
+            if (idle || (stage == VoiceStage.Processing && transcript != null)) {
                 Column(
                     modifier = Modifier.align(Alignment.TopCenter)
-                        .then(homeFade)
+                        .then(if (idle) homeFade else Modifier)
                         .padding(top = screenCenterY - idleLift + orbSize * IDLE_ORB_SCALE / 2 + 16.dp, bottom = 76.dp)
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("VOICE MODE", style = MaterialTheme.typography.labelSmall, color = colors.secondary)
-                    Text("Ready when you are", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
                     Text(
-                        notice ?: "Tap to start · Hold to talk",
-                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center,
+                        if (services.preview) "VOICE API PREVIEW" else "VOICE MODE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.secondary,
                     )
+                    if (transcript == null) {
+                        Text("Ready when you are", style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                    } else {
+                        VoiceTurnText(if (services.preview) "Sample transcript" else "You said", transcript)
+                    }
+                    if (reply != null) {
+                        VoiceTurnText(if (services.preview) "Sample reply" else "Roxie", reply)
+                    }
+                    if (notice != null || (idle && transcript == null)) {
+                        Text(
+                            notice ?: "Tap to start · Hold to talk",
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            style = MaterialTheme.typography.bodyLarge,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
 
@@ -459,14 +494,14 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                         },
                     )
                 }
-                VoiceStage.Playing -> {
+                VoiceStage.Processing -> {
                     PlaybackPulse(
                         progress = completion.asState(),
                         modifier = Modifier.align(Alignment.Center).offset(y = -sendRise)
                             .size(minOf(orbSize, 152.dp)),
                     )
                     Text(
-                        PLAYING_RECORDING,
+                        (progress?.step ?: VoiceTurnStep.Transcribing).status,
                         modifier = footer.semantics { liveRegion = LiveRegionMode.Polite },
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.primary,
@@ -474,6 +509,17 @@ internal fun VoiceScreen(onOpenTextChat: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VoiceTurnText(label: String, text: String) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.secondary)
+        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
     }
 }
 
