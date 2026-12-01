@@ -17,6 +17,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.math.log10
+import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -30,6 +32,8 @@ import org.vosk.Model
 import org.vosk.Recognizer
 
 private const val SAMPLE_RATE = 16_000
+private const val LEVEL_WINDOW_SAMPLES = SAMPLE_RATE * 10 / 1_000
+private const val QUIET_WINDOWS_TO_SETTLE = 2
 private const val MAX_RECORDING_SECONDS = 90
 private const val MAX_RECORDING_SAMPLES = SAMPLE_RATE * MAX_RECORDING_SECONDS
 private const val MODEL_ASSET = "vosk-model-small-en-us-0.15"
@@ -37,7 +41,10 @@ private const val MODEL_ASSET = "vosk-model-small-en-us-0.15"
 internal class VoiceRecordingLimit : IOException()
 
 internal class VoiceAudio(private val context: Context) {
-    suspend fun record(finishRequested: () -> Boolean): ShortArray = withContext(Dispatchers.IO) {
+    suspend fun record(
+        finishRequested: () -> Boolean,
+        onWaveform: (List<Float>) -> Unit,
+    ): ShortArray = withContext(Dispatchers.IO) {
         recordingLock.withLock {
             if (finishRequested()) return@withLock ShortArray(0)
             if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -52,7 +59,7 @@ internal class VoiceAudio(private val context: Context) {
                 check(recorder.state == AudioRecord.STATE_INITIALIZED)
                 recorder.startRecording()
                 check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                readSamples(recorder, finishRequested)
+                readSamples(recorder, finishRequested, onWaveform)
             } finally {
                 try {
                     if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
@@ -63,11 +70,17 @@ internal class VoiceAudio(private val context: Context) {
         }
     }
 
-    private suspend fun readSamples(recorder: AudioRecord, finishRequested: () -> Boolean): ShortArray {
+    private suspend fun readSamples(
+        recorder: AudioRecord,
+        finishRequested: () -> Boolean,
+        onWaveform: (List<Float>) -> Unit,
+    ): ShortArray {
         val samples = ShortArray(MAX_RECORDING_SAMPLES)
         try {
             val deadline = SystemClock.elapsedRealtime() + MAX_RECORDING_SECONDS * 1_000L
             var length = 0
+            var levelOffset = 0
+            val waveform = MicrophoneWaveform()
             while (true) {
                 currentCoroutineContext().ensureActive()
                 val finishing = finishRequested()
@@ -76,7 +89,16 @@ internal class VoiceAudio(private val context: Context) {
                 if (read < 0) throw IOException("Microphone read failed ($read)")
                 length += read
                 if (finishing) return samples.copyOf(length)
-                if (read == 0) delay(20)
+                if (length - levelOffset >= LEVEL_WINDOW_SAMPLES) {
+                    // Catch up without replaying a burst of stale UI updates if the mic read batches windows.
+                    while (length - levelOffset >= LEVEL_WINDOW_SAMPLES) {
+                        val windowLevel = microphoneLevel(samples, levelOffset, LEVEL_WINDOW_SAMPLES)
+                        waveform.add(windowLevel)
+                        levelOffset += LEVEL_WINDOW_SAMPLES
+                    }
+                    onWaveform(waveform.snapshot())
+                }
+                if (read == 0) delay(5)
             }
         } finally {
             samples.fill(0)
@@ -193,6 +215,38 @@ internal class VoiceAudio(private val context: Context) {
             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
             .build()
     }
+}
+
+internal class MicrophoneWaveform {
+    private val levels = ArrayDeque(silence)
+    private var quietWindows = 0
+
+    fun add(level: Float) {
+        levels.removeFirst()
+        levels.addLast(level)
+        quietWindows = if (level == 0f) quietWindows + 1 else 0
+        // A brief pause should not leave old peaks animating for the full history.
+        if (quietWindows == QUIET_WINDOWS_TO_SETTLE) levels.fill(0f)
+    }
+
+    fun snapshot(): List<Float> = levels.toList()
+
+    companion object {
+        val silence = List(13) { 0f }
+    }
+}
+
+internal fun microphoneLevel(samples: ShortArray, offset: Int, count: Int): Float {
+    var energy = 0L
+    for (index in offset until offset + count) {
+        val sample = samples[index].toInt()
+        energy += sample * sample
+    }
+    if (energy == 0L) return 0f
+    val rms = sqrt(energy.toDouble() / count) / 32_768.0
+    val decibels = 20 * log10(rms)
+    // Suppress a quiet noise floor and give ordinary speech more room than a linear PCM scale.
+    return ((decibels + 54) / 39).toFloat().coerceIn(0f, 1f)
 }
 
 private fun encodeWave(samples: ShortArray): ByteArray =

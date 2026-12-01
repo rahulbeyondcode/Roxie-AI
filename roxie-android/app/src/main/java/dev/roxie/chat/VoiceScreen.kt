@@ -10,10 +10,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -59,6 +56,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +66,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -101,11 +101,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlin.math.PI
-import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private enum class VoiceStage {
@@ -118,6 +121,15 @@ private enum class VoiceStage {
 private const val IDLE_ORB_SCALE = 0.76f
 private const val SEND_LAUNCH_END = 0.62f
 private const val DISCARD_DROP_END = 0.66f
+private const val CONTOUR_POINTS = 96
+private const val FULL_TURN = 6.2831855f
+private const val WAVEFORM_SETTLE_NANOS = 20_000_000
+// Place consecutive audio slices at non-adjacent positions so syllables do not sweep across the icon.
+private val WAVEFORM_BAR_ORDER = listOf(8, 2, 11, 4, 0, 9, 6, 12, 3, 10, 1, 7, 5)
+
+private data class MicrophoneFrame(val levels: List<Float>, val recordedAt: Long = System.nanoTime())
+
+private data class OrbFrame(val bars: List<Float> = MicrophoneWaveform.silence, val phase: Float = 0f)
 
 private val VoiceTurnStep.status: String
     get() = when (this) {
@@ -153,6 +165,7 @@ internal fun VoiceScreen(services: VoiceTurnServices, onOpenTextChat: () -> Unit
     var voiceJob by remember { mutableStateOf<Job?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var progress by remember { mutableStateOf<VoiceTurnProgress?>(null) }
+    var recordingWaveform by remember { mutableStateOf(MutableStateFlow(MicrophoneFrame(MicrophoneWaveform.silence))) }
     val completion = remember(stage) { Animatable(0f) }
 
     val microphonePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -178,6 +191,8 @@ internal fun VoiceScreen(services: VoiceTurnServices, onOpenTextChat: () -> Unit
         }
 
         val request = CompletableDeferred<Unit>()
+        val waveform = MutableStateFlow(MicrophoneFrame(MicrophoneWaveform.silence))
+        recordingWaveform = waveform
         finishRequest = request
         notice = null
         progress = null
@@ -186,7 +201,9 @@ internal fun VoiceScreen(services: VoiceTurnServices, onOpenTextChat: () -> Unit
         stage = mode
         voiceJob = scope.launch {
             try {
-                val samples = audio.record { request.isCompleted }
+                val samples = audio.record(finishRequested = { request.isCompleted }) { levels ->
+                    if (waveform.value.levels != levels) waveform.value = MicrophoneFrame(levels)
+                }
                 if (samples.isEmpty()) {
                     notice = "No audio captured. Try recording for a little longer."
                 } else {
@@ -205,6 +222,7 @@ internal fun VoiceScreen(services: VoiceTurnServices, onOpenTextChat: () -> Unit
                 Log.w("RoxieVoice", failureNotice, error)
                 notice = failureNotice
             } finally {
+                waveform.value = MicrophoneFrame(MicrophoneWaveform.silence)
                 if (finishRequest === request) {
                     finishRequest = null
                     if (stage.recording) {
@@ -269,16 +287,6 @@ internal fun VoiceScreen(services: VoiceTurnServices, onOpenTextChat: () -> Unit
             stage = VoiceStage.Idle
         }
     }
-    val phase = if (stage.recording) {
-        rememberInfiniteTransition(label = "Voice pulse").animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(durationMillis = 3_200, easing = LinearEasing)),
-            label = "Voice waveform",
-        )
-    } else {
-        null
-    }
     val scale = animateFloatAsState(
         targetValue = if (stage == VoiceStage.Idle) IDLE_ORB_SCALE else 1f,
         animationSpec = tween(durationMillis = 400),
@@ -317,7 +325,7 @@ internal fun VoiceScreen(services: VoiceTurnServices, onOpenTextChat: () -> Unit
                 .onGloballyPositioned { screenOrigin = it.positionInRoot() },
         ) {
             VoiceOrb(
-                phase = phase,
+                waveform = recordingWaveform.takeIf { stage.recording },
                 deleting = deleteActive,
                 diameter = orbSize,
                 modifier = Modifier.align(Alignment.Center).offset { IntOffset(0, lift.value.roundToPx()) }
@@ -626,10 +634,52 @@ private fun TrashTarget(
 }
 
 @Composable
-private fun VoiceOrb(phase: State<Float>?, deleting: Boolean, diameter: Dp, modifier: Modifier) {
+private fun VoiceOrb(waveform: StateFlow<MicrophoneFrame>?, deleting: Boolean, diameter: Dp, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val accent = if (deleting) RoxieDeleteRed else colors.primary
     val secondaryAccent = if (deleting) colors.error else colors.secondary
+    val frame = remember(waveform, deleting) { mutableStateOf(OrbFrame()) }
+    LaunchedEffect(waveform, deleting) {
+        if (waveform == null || deleting) return@LaunchedEffect
+        var audibleBars = MicrophoneWaveform.silence
+        var rhythm = 0f
+        var fading = false
+        var lastFrame = withFrameNanos { it }
+        while (true) {
+            // A settled orb does not need frame updates until the microphone picks up sound again.
+            if (audibleBars == MicrophoneWaveform.silence) waveform.first { it.levels != MicrophoneWaveform.silence }
+            withFrameNanos { now ->
+                val seconds = ((now - lastFrame) / 1_000_000_000f).coerceAtMost(0.05f)
+                lastFrame = now
+                val input = waveform.value
+                val bars = if (input.levels == MicrophoneWaveform.silence) {
+                    // Use the capture timestamp so a delayed UI frame does not restart the fade.
+                    val elapsed = (now - input.recordedAt).toFloat() / WAVEFORM_SETTLE_NANOS
+                    // Show one intermediate frame even if a slow display missed the fade window.
+                    val minimum = if (fading) 0f else 0.25f
+                    val remaining = (1f - elapsed).coerceIn(minimum, 0.75f)
+                    fading = true
+                    if (remaining == 0f) audibleBars = MicrophoneWaveform.silence
+                    if (audibleBars == MicrophoneWaveform.silence) audibleBars else audibleBars.map { it * remaining }
+                } else {
+                    fading = false
+                    val blend = (seconds / 0.032f).coerceAtMost(1f)
+                    audibleBars = WAVEFORM_BAR_ORDER.mapIndexed { bar, sample ->
+                        val previous = audibleBars[bar]
+                        previous + (input.levels[sample] - previous) * blend
+                    }
+                    audibleBars
+                }
+                val activity = bars.max()
+                if (activity > 0f) {
+                    // Keep bending even when the level caps at 1, and move faster for louder input.
+                    val turnsPerSecond = 0.35f + 2.55f * activity * activity
+                    rhythm = (rhythm + FULL_TURN * turnsPerSecond * seconds) % FULL_TURN
+                }
+                frame.value = OrbFrame(bars, rhythm)
+            }
+        }
+    }
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
             val radius = size.minDimension / 2f
@@ -644,23 +694,20 @@ private fun VoiceOrb(phase: State<Float>?, deleting: Boolean, diameter: Dp, modi
             drawCircle(secondaryAccent.copy(alpha = 0.25f), radius * 0.91f, style = Stroke(1.dp.toPx()))
         }
         Canvas(Modifier.matchParentSize()) {
-            val cycle = phase?.value ?: 0f
             val radius = size.minDimension / 2f
             val orbit = radius * 0.81f
-            if (phase != null) {
-                repeat(3) { wave ->
-                    val progress = (cycle + wave / 3f) % 1f
-                    drawCircle(
-                        color = accent.copy(alpha = (1f - progress) * 0.53f),
-                        radius = radius * (0.61f + progress * 0.38f),
-                        style = Stroke(1.dp.toPx()),
-                    )
+            if (waveform != null && !deleting) {
+                val (levels, phase) = frame.value
+                val activity = levels.max()
+                if (activity > 0f) {
+                    drawVoiceContour(levels, radius, activity, phase, 0, accent.copy(alpha = activity * 0.90f))
+                    drawVoiceContour(levels, radius, activity, phase, 1, secondaryAccent.copy(alpha = activity * 0.80f))
                 }
             }
             drawArc(
                 color = accent,
-                startAngle = -115f + cycle * 360f,
-                sweepAngle = if (phase == null) 35f else 61f,
+                startAngle = -115f,
+                sweepAngle = 35f,
                 useCenter = false,
                 topLeft = center - Offset(orbit, orbit),
                 size = Size(orbit * 2, orbit * 2),
@@ -679,9 +726,9 @@ private fun VoiceOrb(phase: State<Float>?, deleting: Boolean, diameter: Dp, modi
                 Icon(RoxieIcons.Mic, contentDescription = null, tint = accent, modifier = Modifier.size(diameter * 0.072f))
             }
         }
-        if (phase != null) {
+        if (waveform != null) {
             VoiceWaveform(
-                phase,
+                frame,
                 accent,
                 secondaryAccent,
                 Modifier.align(Alignment.Center).offset(y = diameter * 0.33f)
@@ -691,15 +738,55 @@ private fun VoiceOrb(phase: State<Float>?, deleting: Boolean, diameter: Dp, modi
     }
 }
 
+private fun DrawScope.drawVoiceContour(
+    levels: List<Float>,
+    radius: Float,
+    activity: Float,
+    phase: Float,
+    band: Int,
+    color: Color,
+) {
+    val outline = Path()
+    val baseRadius = 0.68f + band * 0.17f
+    val direction = if (band == 0) 1 else -1
+    // Each band reads a different part of the recent audio at a given angle.
+    for (point in 0 until CONTOUR_POINTS) {
+        val rotation = point.toFloat() / CONTOUR_POINTS
+        val position = rotation * levels.size + band * 3
+        val sample = position.toInt()
+        val fraction = position - sample
+        val blend = fraction * fraction * (3f - 2f * fraction)
+        val before = levels[sample % levels.size]
+        val after = levels[(sample + 1) % levels.size]
+        val level = before + (after - before) * blend
+        val angle = rotation * FULL_TURN
+        val bend = 0.084f * sin(angle * (4 + band) + phase * direction) +
+            0.053f * sin(angle * (7 - band) - phase * direction * 2 + band) +
+            0.027f * cos(angle * 3 + phase * 3)
+        val strength = 0.45f * activity + 0.55f * level
+        val distance = radius * (baseRadius + strength * strength * bend).coerceIn(0.51f, 0.99f)
+        val x = center.x + cos(angle) * distance
+        val y = center.y + sin(angle) * distance
+        if (point == 0) outline.moveTo(x, y) else outline.lineTo(x, y)
+    }
+    outline.close()
+    drawPath(outline, color, style = Stroke(if (band == 0) 2.dp.toPx() else 1.5.dp.toPx()))
+}
+
 @Composable
-private fun VoiceWaveform(phase: State<Float>, accent: Color, secondaryAccent: Color, modifier: Modifier) {
+private fun VoiceWaveform(
+    frame: State<OrbFrame>,
+    accent: Color,
+    secondaryAccent: Color,
+    modifier: Modifier,
+) {
     Canvas(modifier) {
-        val spacing = size.width / 13f
-        val time = phase.value * 4 * PI
-        for (bar in 0..12) {
-            val envelope = 1f - abs(bar - 6) / 8f
-            val pulse = (0.5 + 0.5 * sin(time + bar * 0.65)).toFloat()
-            val halfHeight = size.height * envelope * (0.12f + pulse * 0.36f)
+        val (bars, phase) = frame.value
+        val spacing = size.width / bars.size
+        for ((bar, level) in bars.withIndex()) {
+            val variation = 0.80f + 0.12f * sin(phase * (1 + bar % 3) + bar * 2.4f) +
+                0.08f * cos(phase * 2 - bar * 1.7f)
+            val halfHeight = size.height * (0.035f + level * variation * 0.44f)
             val x = (bar + 0.5f) * spacing
             drawLine(
                 color = if (bar % 2 == 0) accent else secondaryAccent,
