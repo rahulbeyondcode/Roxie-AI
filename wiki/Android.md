@@ -13,7 +13,7 @@
 | Hold | Hold the orb to record and release to finish. To discard, drag to the bottom bin labelled **Swipe to the bin to delete**. It stays neutral until armed, then turns red and shows **Release to delete**. Release while armed to discard. |
 | Interruptions | Discard before finishing skips all three services and playback. A cancelled hold discards. Backgrounding cancels the current recording or voice job; Back discards a recording or cancels processing/playback. |
 
-The orb and waveform animate while recording. A turn is limited to 90 seconds. An empty recording, a blank transcript, and service or playback failures have separate notices. If speech preparation or playback fails after the reply arrives, the text remains available on the voice screen.
+While recording, each waveform bar uses a different recent 10 ms slice of microphone audio. The slices are arranged out of time order, so peaks do not sweep across the icon. Two wavy outlines bend around the steady Roxie portrait. Louder sound increases their speed and movement, and they keep bending at the maximum input level. After two quiet slices, the bars and outlines ease to rest over 20 ms instead of waiting for all the old peaks to age out. Actual screen timing also depends on audio buffering and display refresh. A turn is limited to 90 seconds. An empty recording, a blank transcript, and service or playback failures have separate notices. If speech preparation or playback fails after the reply arrives, the text remains available on the voice screen.
 
 ## Voice service interfaces
 
